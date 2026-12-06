@@ -1,221 +1,117 @@
-<style>
-/* تصميم هادئ وأنيق للداش بورد */
-.stats-grid-beautiful {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: 24px;
-    margin-bottom: 40px;
+<?php
+$dashboardMetrics = [
+    'primary' => [
+        ['/admin/orders', 'purchase_orders', $ordersCount],
+        ['/admin/orders', 'admin_pending_orders', $pendingOrdersCount, 'fa-bell', 'c-notifs'],
+        ['/admin/products', 'total_products', $productsCount, 'fa-boxes-stacked'],
+        ['/admin/finance', 'total_revenue', $totalRevenue === null ? null : Money::formatNumber($totalRevenue), 'fa-sack-dollar', 'c-revenue', lang('currency_egp')],
+    ],
+    'secondary' => [
+        ['/admin/categories', 'active_categories', $categoriesCount],
+        ['/admin/messages', 'menu_messages', $messagesCount],
+        ['/admin/users', 'dashboard_users', $usersCount],
+        ['/admin/coupons', 'dashboard_active_coupons', $activeCouponsCount],
+        ['/admin/comments', 'customer_comments', $commentsCount],
+        ['/admin/online-visitors', 'menu_visitors', $onlineUsersCount],
+    ],
+];
+
+$dashboardActions = [
+    '/admin/products' => 'admin_quick_products',
+    '/admin/orders' => 'admin_quick_orders',
+    '/admin/categories' => null,
+    '/admin/messages' => null,
+    '/admin/settings' => 'admin_quick_settings',
+    '/admin/coupons' => 'admin_quick_coupons',
+];
+if (AdminAccess::canAccessModule('pos')) {
+    $dashboardActions['/admin/pos'] = 'pos_menu';
 }
-
-.b-card {
-    background: #ffffff;
-    border-radius: 24px;
-    padding: 24px;
-    display: flex;
-    align-items: center;
-    gap: 20px;
-    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
-    border: 1px solid #eef2f7;
-    transition: transform 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
+if (!$fullAdmin) {
+    $dashboardMetrics = ['scoped' => array_merge(...array_values($dashboardMetrics))];
+    $dashboardActions = array_filter($dashboardActions, AdminAccess::showsRoute(...), ARRAY_FILTER_USE_KEY);
 }
-
-.b-card:hover {
-    transform: translateY(-5px);
-    box-shadow: 0 16px 30px rgba(15, 23, 42, 0.10);
-    border-color: #dbeafe;
-}
-
-.b-icon-wrapper {
-    width: 68px;
-    height: 68px;
-    border-radius: 20px;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    font-size: 28px;
-    flex-shrink: 0;
-    transition: transform 0.3s ease;
-}
-
-.b-card:hover .b-icon-wrapper {
-    transform: scale(1.06);
-}
-
-.b-info h3 {
-    margin: 0 0 6px 0;
-    font-size: 15px;
-    color: #64748b;
-    font-weight: 700;
-}
-
-.b-info p {
-    margin: 0;
-    font-size: 32px;
-    font-weight: 900;
-    color: #0f172a;
-    line-height: 1;
-}
-
-/* ألوان مخصصة لكل كارت */
-.c-products   .b-icon-wrapper { background: #e0f2fe; color: #0284c7; }
-.c-categories .b-icon-wrapper { background: #ede9fe; color: #7c3aed; }
-.c-orders     .b-icon-wrapper { background: #ffedd5; color: #ea580c; }
-.c-comments   .b-icon-wrapper { background: #fef3c7; color: #d97706; }
-.c-messages   .b-icon-wrapper { background: #ffe4e6; color: #e11d48; }
-.c-visitors   .b-icon-wrapper { background: #dcfce7; color: #16a34a; }
-.c-revenue    .b-icon-wrapper { background: #e0e7ff; color: #4f46e5; }
-.c-users      .b-icon-wrapper { background: #fce7f3; color: #ec4899; }
-.c-coupons    .b-icon-wrapper { background: #cffafe; color: #0e7490; }
-.c-notifs     .b-icon-wrapper { background: #ecfccb; color: #4d7c0f; }
-
-/* كارت الترحيب */
-.welcome-card {
-    background: #ffffff;
-    border: 1px solid #eef2f7;
-    border-radius: 24px;
-    padding: 28px 30px;
-    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
-    color: #334155;
-    line-height: 1.9;
-}
-
-.welcome-card h2 {
-    margin: 0 0 12px;
-    font-size: 22px;
-    font-weight: 900;
-    color: #0f172a;
-}
-
-.welcome-card p {
-    margin: 0 0 18px;
-    color: #475569;
-    font-size: 15px;
-}
-
-.welcome-card ul {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-.welcome-card li {
-    padding: 12px 16px;
-    margin-bottom: 10px;
-    background: #f8fafc;
-    border: 1px solid #eef2f7;
-    border-radius: 14px;
-    color: #334155;
-    transition: background 0.25s ease, border-color 0.25s ease;
-}
-
-.welcome-card li:hover {
-    background: #ffffff;
-    border-color: #dbeafe;
-}
-
-/* التجاوب مع الجوال */
-@media (max-width: 640px) {
-    .b-card { padding: 20px; gap: 16px; border-radius: 20px; }
-    .b-icon-wrapper { width: 58px; height: 58px; border-radius: 18px; font-size: 24px; }
-    .b-info p { font-size: 28px; }
-    .welcome-card { padding: 22px; }
-    .welcome-card h2 { font-size: 20px; }
-}
-</style>
-
-<div class="stats-grid-beautiful">
-  
-  <div class="b-card c-products">
-    <div class="b-icon-wrapper"><i class="fa-solid fa-boxes-stacked"></i></div>
-    <div class="b-info">
-      <h3><?= lang('total_products') ?></h3>
-      <p><?= $productsCount ?></p>
-    </div>
+?>
+<?php $onboardingCompleted = count(array_filter(array_column($onboardingSteps, 2))); ?>
+<?php if ($fullAdmin && $onboardingDismissed === true): ?>
+  <div class="onboarding-restore">
+    <?= CSRF::action('/admin/onboarding/dismiss', '<i class="fa-solid fa-list-check" aria-hidden="true"></i>' . $adminEscape(lang('onboarding_restore')), 'btn-update', ['restore' => '1']) ?>
   </div>
-
-  <div class="b-card c-categories">
-    <div class="b-icon-wrapper"><i class="fa-solid fa-layer-group"></i></div>
-    <div class="b-info">
-      <h3><?= lang('active_categories') ?></h3>
-      <p><?= $categoriesCount ?></p>
-    </div>
+<?php elseif ($onboardingSteps && ($onboardingDismissed === false || $onboardingCompleted < count($onboardingSteps))): ?>
+  <section class="card onboarding-card" aria-labelledby="onboarding-title">
+    <header>
+      <div>
+        <h2 id="onboarding-title"><?= $adminEscape(lang('onboarding_title')) ?></h2>
+        <progress max="<?= count($onboardingSteps) ?>" value="<?= $onboardingCompleted ?>" aria-labelledby="onboarding-title"></progress>
+        <bdi><?= $onboardingCompleted ?> / <?= count($onboardingSteps) ?></bdi>
+      </div>
+      <?= CSRF::action('/admin/onboarding/dismiss', $adminEscape(lang('onboarding_dismiss')), 'btn-update') ?>
+    </header>
+    <ul>
+      <?php foreach ($onboardingSteps as [$label, $url, $complete]): ?>
+        <li class="<?= $complete ? 'onboarding-complete' : '' ?>">
+          <a href="<?= $adminEscape($url) ?>">
+            <i class="<?= $complete ? 'fa-solid fa-circle-check' : 'fa-regular fa-circle' ?>" aria-hidden="true"></i>
+            <?= $adminEscape(lang($label)) ?>
+            <span class="onboarding-state"><?= $adminEscape(lang($complete ? 'onboarding_complete' : 'onboarding_pending')) ?></span>
+          </a>
+        </li>
+      <?php endforeach; ?>
+    </ul>
+  </section>
+<?php endif; ?>
+<?php if (!$dashboardActions && !array_filter($dashboardMetrics['scoped'] ?? [], static fn(array $metric): bool => AdminAccess::showsRoute($metric[0]))): ?>
+  <section class="card"><p><?= $adminEscape(lang('staff_no_modules')) ?></p></section>
+<?php endif; ?>
+<?php foreach ($dashboardMetrics as $group => $metrics): ?>
+  <div class="stats-grid-beautiful dashboard-kpis dashboard-kpis-<?= $group ?>">
+    <?php foreach ($metrics as $metric): ?>
+      <?php
+      [$path, $label, $value] = $metric;
+      $icon = $metric[3] ?? $adminNavLinks[$path][0];
+      $variant = $metric[4] ?? '';
+      $currency = $metric[5] ?? null;
+      $allowed = AdminAccess::can(AdminAccess::routePermission($path));
+      $locked = $allowed ? $lockedAdminFeature($path) : null;
+      $destination = $allowed ? ($locked === null ? $path : ($fullAdmin ? Plan::upgradePath($locked) : null)) : null;
+      $tag = $destination === null ? 'div' : 'a';
+      ?>
+      <<?= $tag ?> class="b-card dashboard-kpi <?= $variant ?>"<?php if ($destination !== null): ?> href="<?= $adminEscape($destination) ?>"<?php endif; ?>>
+        <span class="b-icon-wrapper"><i class="fa-solid <?= $icon ?>" aria-hidden="true"></i></span>
+        <h3><?= $adminEscape(lang($label)) ?></h3>
+        <?php if ($locked !== null): ?>
+          <span class="plan-lock-badge"><i class="fa-solid fa-lock" aria-hidden="true"></i><?= $adminEscape(lang('plan_locked')) ?></span>
+        <?php elseif ($allowed && $value !== null): ?>
+          <p><bdi dir="ltr"><?= $value ?></bdi><?php if ($currency !== null): ?> <small><?= $adminEscape($currency) ?></small><?php endif; ?></p>
+        <?php else: ?>
+          <span aria-label="<?= $adminEscape(lang('staff_forbidden_title')) ?>">—</span>
+        <?php endif; ?>
+      </<?= $tag ?>>
+    <?php endforeach; ?>
   </div>
+<?php endforeach; ?>
 
-  <div class="b-card c-orders">
-    <div class="b-icon-wrapper"><i class="fa-solid fa-bag-shopping"></i></div>
-    <div class="b-info">
-      <h3><?= lang('purchase_orders') ?></h3>
-      <p><?= $ordersCount ?></p>
-    </div>
-  </div>
-
-  <div class="b-card c-comments">
-    <div class="b-icon-wrapper"><i class="fa-solid fa-comment-dots"></i></div>
-    <div class="b-info">
-      <h3><?= lang('customer_comments') ?></h3>
-      <p><?= $commentsCount ?></p>
-    </div>
-  </div>
-
-  <div class="b-card c-messages">
-    <div class="b-icon-wrapper"><i class="fa-solid fa-envelope-open-text"></i></div>
-    <div class="b-info">
-      <h3><?= lang('visitor_messages') ?></h3>
-      <p><?= $messagesCount ?></p>
-    </div>
-  </div>
-
-  <div class="b-card c-visitors">
-    <div class="b-icon-wrapper"><i class="fa-solid fa-globe"></i></div>
-    <div class="b-info">
-      <h3><?= lang('online_users') ?></h3>
-      <p><?= $onlineUsersCount ?></p>
-    </div>
-  </div>
-
-  <div class="b-card c-revenue">
-    <div class="b-icon-wrapper"><i class="fa-solid fa-sack-dollar"></i></div>
-    <div class="b-info">
-      <h3><?= lang('total_revenue') ?></h3>
-      <p><?= number_format((float)$totalRevenue, 2) ?> <small style="font-size:14px; color:#64748b;"><?= lang('currency_egp') ?></small></p>
-    </div>
-  </div>
-
-  <div class="b-card c-users">
-    <div class="b-icon-wrapper"><i class="fa-solid fa-users"></i></div>
-    <div class="b-info">
-      <h3><?= lang('total_users') ?></h3>
-      <p><?= $usersCount ?></p>
-    </div>
-  </div>
-
-  <div class="b-card c-coupons">
-    <div class="b-icon-wrapper"><i class="fa-solid fa-tags"></i></div>
-    <div class="b-info">
-      <h3><?= lang('active_coupons') ?></h3>
-      <p><?= $activeCouponsCount ?></p>
-    </div>
-  </div>
-
-  <div class="b-card c-notifs">
-    <div class="b-icon-wrapper"><i class="fa-solid fa-bell"></i></div>
-    <div class="b-info">
-      <h3><?= lang('order_notifications') ?></h3>
-      <p><?= $pendingOrdersCount ?></p>
-    </div>
-  </div>
-
-</div>
-
-<div class="welcome-card">
-  <h2><?= lang('store_tracking') ?> <?= htmlspecialchars(explode(' ', Session::get('user_name'))[0] ?? '') ?> 🛒</h2>
-  <p><?= lang('dashboard_quick_stats') ?></p>
+<?php if ($dashboardActions): ?>
+<section class="card dashboard-actions" aria-labelledby="dashboard-actions-title">
+  <h2 id="dashboard-actions-title"><?= $adminEscape(lang('admin_quick_actions')) ?></h2>
   <ul>
-    <li><strong><?= lang('admin_products_title') ?></strong> <?= lang('admin_products_desc') ?></li>
-    <li><strong><?= lang('admin_comments_title') ?></strong> <?= lang('admin_comments_desc') ?></li>
-    <li><strong><?= lang('admin_orders_title') ?></strong> <?= lang('admin_orders_desc') ?></li>
-    <li><strong><?= lang('admin_messages_title') ?></strong> <?= lang('admin_messages_desc') ?></li>
-    <li><strong><?= lang('admin_users_title') ?></strong> <?= lang('admin_users_desc') ?></li>
-    <li><strong><?= lang('admin_settings_title') ?></strong> <?= lang('admin_settings_desc') ?></li>
+    <?php foreach ($dashboardActions as $path => $label): ?>
+      <?php
+      [$icon, $navLabel] = $adminNavLinks[$path];
+      $locked = $lockedAdminFeature($path);
+      ?>
+      <li>
+        <a href="<?= $adminEscape($locked === null ? $path : Plan::upgradePath($locked)) ?>" class="dashboard-action">
+          <span class="icon-wrapper-modern"><i class="fa-solid <?= $icon ?>" aria-hidden="true"></i></span>
+          <span><?= $adminEscape(lang($label ?? $navLabel)) ?></span>
+          <?php if ($locked === null): ?>
+            <i class="fa-solid fa-chevron-right dashboard-action-arrow" aria-hidden="true"></i>
+          <?php else: ?>
+            <span class="plan-lock-badge"><i class="fa-solid fa-lock" aria-hidden="true"></i><?= $adminEscape(lang('plan_locked')) ?></span>
+          <?php endif; ?>
+        </a>
+      </li>
+    <?php endforeach; ?>
   </ul>
-</div>
+</section>
+<?php endif; ?>

@@ -5,6 +5,7 @@ $payMethod = in_array($order['payment_method'] ?? 'cod', ['online', 'online_card
 $payStatus = ($order['payment_status'] ?? 'pending') === 'paid' ? lang('invoice_status_paid') : lang('invoice_status_pending');
 $transactionId = !empty($order['transaction_id']) ? $order['transaction_id'] : Order::formatOrderNumber((int)$order['id']);
 $deliveryCode = Order::getVisibleDeliveryCode($order);
+$invoiceCurrency = htmlspecialchars(Setting::orderCurrency($order), ENT_QUOTES, 'UTF-8');
 ?>
 
 <style>
@@ -177,7 +178,7 @@ $deliveryCode = Order::getVisibleDeliveryCode($order);
   }
 </style>
 
-<div class="invoice-wrapper">
+<div class="invoice-wrapper" data-notification-type="order" data-notification-id="<?= (int)$order['id'] ?>">
   <div class="invoice-card">
     <div class="invoice-header">
       <div class="invoice-title">
@@ -242,21 +243,22 @@ $deliveryCode = Order::getVisibleDeliveryCode($order);
           <?php if (!empty($products)): foreach ($products as $item): 
             $title = $item['title'] ?? lang('electronic_product');
             $qty = (int)($item['quantity'] ?? $item['number'] ?? 1);
-            $cleanPrice = (float)str_replace([',', 'ج.م', ' ', lang('currency_egp')], '', $item['price'] ?? 0);
-            $subtotal = $cleanPrice * $qty;
-            $rawSrc = $item['src'] ?? 'images/logos/logo.png';
-            $imgUrl = str_starts_with($rawSrc, 'http') ? $rawSrc : BASE_URL . ltrim($rawSrc, '/');
+            $cleanPrice = (float)str_replace([',', ' '], '', (string)($item['price'] ?? 0));
+            $subtotal = isset($item['line_total']) ? (float)$item['line_total'] : $cleanPrice * $qty;
+            $rawSrc = $item['src'] ?? '';
+            $imgUrl = $rawSrc === '' ? Setting::getLogoUrl() : (str_starts_with($rawSrc, 'http') ? $rawSrc : BASE_URL . ltrim($rawSrc, '/'));
           ?>
           <tr>
             <td>
               <div style="display:flex; align-items:center; gap:12px;">
-                <img src="<?= $imgUrl ?>" width="45" height="45" style="border-radius:8px; object-fit:contain; border:1px solid #e2e8f0; background:#fff;">
+                <img src="<?= htmlspecialchars($imgUrl, ENT_QUOTES, 'UTF-8') ?>" width="45" height="45" style="border-radius:8px; object-fit:contain; border:1px solid #e2e8f0; background:#fff;">
                 <span style="font-weight:700; color:#0f172a;"><?= htmlspecialchars($title) ?></span>
+                <?php if (($variantLabel = Order::variantLabel($item)) !== ''): ?><small class="order-variant-label"><bdi><?= htmlspecialchars($variantLabel) ?></bdi></small><?php endif; ?>
               </div>
             </td>
-            <td><?= number_format($cleanPrice, 2) ?> <?= lang('currency_egp') ?></td>
+            <td><?= Money::formatNumber($cleanPrice) ?> <?= $invoiceCurrency ?></td>
             <td style="text-align:center; font-weight:700;"><?= $qty ?></td>
-            <td style="text-align:left; font-weight:800; color:#0f172a;"><?= number_format($subtotal, 2) ?> <?= lang('currency_egp') ?></td>
+            <td style="text-align:left; font-weight:800; color:#0f172a;"><?= Money::formatNumber($subtotal) ?> <?= $invoiceCurrency ?></td>
           </tr>
           <?php endforeach; endif; ?>
         </tbody>
@@ -264,7 +266,7 @@ $deliveryCode = Order::getVisibleDeliveryCode($order);
 
       <div class="invoice-total-card">
         <span><?= lang('invoice_total_amount_due') ?></span>
-        <strong><?= number_format((float)$order['total_price'], 2) ?> <?= lang('currency_egp') ?></strong>
+        <strong><?= Money::formatNumber($order['total_price']) ?> <?= $invoiceCurrency ?></strong>
       </div>
     </div>
   </div>

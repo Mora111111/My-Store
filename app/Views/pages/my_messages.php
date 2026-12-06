@@ -18,7 +18,7 @@
     .alert-success { background-color: #d4edda; color: #155724; padding: 15px; border-radius: 5px; margin-bottom: 20px; border: 1px solid #c3e6cb; text-align: center; font-weight: bold; }
 </style>
 
-<section class="messages_container">
+<section class="messages_container" data-notification-type="message">
     <div class="container">
       <h2 style="margin-bottom: 30px; text-align: center;"><?= lang('messages_inbox_title') ?></h2>
 

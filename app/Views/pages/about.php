@@ -1,60 +1,31 @@
 <main class="main">
     <section class="about_us_page container">
-      <h2 class="main_title"><?= lang('title_about') ?></h2>
+      <h2 class="main_title"><?= htmlspecialchars(Setting::getPageText('about', 'title'), ENT_QUOTES, 'UTF-8') ?></h2>
 
       <div class="about_us_content">
-        <h3 class="about_brand">MY Store</h3>
-
-        <p class="about_us_lead">
-          <?= lang('about_p1') ?>
-        </p>
-
-        <p class="about_us_lead">
-          <?= lang('about_p2') ?>
-        </p>
-
-        <p class="about_us_lead">
-          <?= lang('about_p3') ?>
-        </p>
-
-        <p class="about_us_lead">
-          <?= lang('about_p4') ?>
-        </p>
+        <h3 class="about_brand"><?= htmlspecialchars(Setting::getPageText('about', 'brand'), ENT_QUOTES, 'UTF-8') ?></h3>
+        <?php foreach (range(1, 4) as $paragraph): ?>
+          <p class="about_us_lead">
+            <?= nl2br(htmlspecialchars(Setting::getPageText('about', 'story_' . $paragraph), ENT_QUOTES, 'UTF-8'), false) ?>
+          </p>
+        <?php endforeach; ?>
       </div>
     </section>
 
-    <section class="team_section container" style="padding-bottom: 100px;">
-      <h2 class="main_title"><?= lang('title_section_products') ?></h2>
-      <div class="grid_content">
-
-        <div class="testimonial_box">
-          <i class="fa-solid fa-laptop-code quote_icon"></i>
-          <h2>ZORO</h2>
-          <p style="font-weight: 700; color: var(--black-color); margin: 5px 0;"><?= lang('p_section_it') ?></p>
-          <p><?= lang('p_section_it_desc') ?></p>
+    <?php if (Setting::isFeatureEnabled('about_partners')): ?>
+      <section class="team_section container" style="padding-bottom: 100px;">
+        <h2 class="main_title"><?= htmlspecialchars(Setting::getPageText('about_partners', 'title'), ENT_QUOTES, 'UTF-8') ?></h2>
+        <div class="grid_content">
+          <?php foreach (Setting::ABOUT_PARTNERS as $number => [$icon]): ?>
+            <?php $heading = $number === 1 ? 'h2' : 'h3'; ?>
+            <div class="testimonial_box">
+              <i class="fa-solid <?= $icon ?> quote_icon"></i>
+              <<?= $heading ?>><?= htmlspecialchars(Setting::getPageText('about_partners', $number . '_name'), ENT_QUOTES, 'UTF-8') ?></<?= $heading ?>>
+              <p style="font-weight: 700; color: var(--black-color); margin: 5px 0;"><?= htmlspecialchars(Setting::getPageText('about_partners', $number . '_role'), ENT_QUOTES, 'UTF-8') ?></p>
+              <p><?= nl2br(htmlspecialchars(Setting::getPageText('about_partners', $number . '_description'), ENT_QUOTES, 'UTF-8'), false) ?></p>
+            </div>
+          <?php endforeach; ?>
         </div>
-
-        <div class="testimonial_box">
-          <i class="fa-solid fa-cart-shopping quote_icon"></i>
-          <h3>⏸️</h3>
-          <p style="font-weight: 700; color: var(--black-color); margin: 5px 0;"><?= lang('p_section_sales') ?></p>
-          <p><?= lang('p_section_sales_desc') ?></p>
-        </div>
-
-        <div class="testimonial_box">
-          <i class="fa-solid fa-bullhorn quote_icon"></i>
-          <h3>⏸️</h3>
-          <p style="font-weight: 700; color: var(--black-color); margin: 5px 0;"><?= lang('p_section_marketing') ?></p>
-          <p><?= lang('p_section_marketing_desc') ?></p>
-        </div>
-
-        <div class="testimonial_box">
-          <i class="fa-solid fa-users-gear quote_icon"></i>
-          <h3>⏸️</h3>
-          <p style="font-weight: 700; color: var(--black-color); margin: 5px 0;"><?= lang('p_section_hr') ?></p>
-          <p><?= lang('p_section_hr_desc') ?></p>
-        </div>
-
-      </div>
-    </section>
+      </section>
+    <?php endif; ?>
   </main>

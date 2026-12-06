@@ -1,36 +1,44 @@
 document.addEventListener("DOMContentLoaded", () => {
-    // --- منطق طرق الدفع وتغيير الشحن ---
-    const paymentRadios = document.querySelectorAll('input[name="payment_method"]');
-    const displayShippingCost = document.getElementById('display-shipping-cost');
+    const orderBtn = document.querySelector(".order_btn");
+    if (!orderBtn) return;
+    const quoteStatus = document.getElementById('checkout-quote-status');
+    const loadingLabel = orderBtn.textContent;
+    const confirmLabel = orderBtn.dataset.confirmLabel;
+    let submitting = false;
 
-    if (paymentRadios.length > 0) {
-        paymentRadios.forEach(radio => {
-            radio.addEventListener('change', (e) => {
-                // تعديل الشكل
-                document.querySelectorAll('.payment-methods-container label').forEach(lbl => {
-                    lbl.style.borderColor = '#e2e8f0';
-                    lbl.style.background = '#fff';
-                });
-                const selectedLabel = e.target.closest('label');
-                selectedLabel.style.borderColor = 'var(--main-color)';
-                selectedLabel.style.background = '#f8fafc';
+    function renderOrderButton() {
+        const loading = cartQuoteState === 'loading';
+        orderBtn.disabled = loading || submitting;
+        orderBtn.setAttribute('aria-busy', String(orderBtn.disabled));
+        orderBtn.textContent = submitting ? cartLabels.processing_btn : loading ? loadingLabel : confirmLabel;
+        const message = cartQuoteState === 'failed' ? quoteStatus.dataset.retryMessage : '';
+        if (quoteStatus.textContent !== message) quoteStatus.textContent = message;
+    }
 
-                // تغيير مصاريف الشحن (مجاني للأونلاين، ورسوم للـ COD)
-                if (e.target.value === 'online_card' || e.target.value === 'online_wallet') {
-                    if (displayShippingCost) displayShippingCost.textContent = 'مجاني';
-                } else {
-                    if (displayShippingCost && typeof BASE_SHIPPING_COST !== 'undefined') {
-                        displayShippingCost.textContent = BASE_SHIPPING_COST > 0 ? BASE_SHIPPING_COST + ' ج.م' : 'مجاني';
-                    }
-                }
+    function restoreOrderButton() {
+        submitting = false;
+        renderOrderButton();
+    }
 
-                // إعادة حساب الإجمالي
-                if (typeof updateTotalPrice === 'function') updateTotalPrice();
-            });
+    window.addEventListener('cartQuoteStateChanged', renderOrderButton);
+    renderOrderButton();
+
+    const branchPicker = document.getElementById('checkout-branch');
+    const zonePicker = document.getElementById('checkout-shipping-zone');
+    const guestAddress = document.getElementById('checkout-guest-address');
+    const renderBranchDetails = () => {
+        const option = branchPicker.selectedOptions[0];
+        document.getElementById('checkout-branch-details').textContent = [option.dataset.address, option.dataset.phone].filter(Boolean).join(' · ');
+        document.getElementById('checkout-branch-status').textContent = '';
+    };
+    if (branchPicker) {
+        renderBranchDetails();
+        branchPicker.addEventListener('change', () => {
+            renderBranchDetails();
+            updateTotalPrice();
         });
     }
-    const orderBtn = document.querySelector(".order_btn");
-    const modal = document.querySelector(".container_modal");
+    const modal = document.getElementById('modal-add-address');
     const layer = document.querySelector(".layer");
     let errorRedirectUrl = null;
     const errorModal = document.getElementById('modal-error');
@@ -51,237 +59,166 @@ document.addEventListener("DOMContentLoaded", () => {
         if (errorModal) errorModal.classList.add('modal_active');
         if (layer) layer.classList.add('layer_active');
     }
-    const closeModal = document.querySelector(".close_modal");
-    const addressDiv = document.querySelector(".address");
-    const sendBtn = document.querySelector(".send_btn");
-
-    // Address Inputs
-    const userInput = document.querySelector(".input_user");
-    const phoneInput = document.querySelector(".input_tel");
-    const streetInput = document.querySelector(".input_address_street");
-    const unityInput = document.querySelector(".input_address_unit");
-    const cityInput = document.querySelector(".input_address_city");
-    const boycottInput = document.querySelector(".input_address_boycott");
-    const postalInput = document.querySelector(".input_address_postal");
-    const inputs = [userInput, phoneInput, streetInput, unityInput, cityInput, boycottInput, postalInput];
-
-    // Edit Address Modals & Inputs
-    const modalChange = document.querySelector(".modal_change");
-    const userChange = document.querySelector(".input_user_change");
-    const phoneChange = document.querySelector(".input_tel_change");
-    const streetChange = document.querySelector(".input_address_street_change");
-    const unityChange = document.querySelector(".input_address_unit_change");
-    const cityChange = document.querySelector(".input_address_city_change");
-    const boycottChange = document.querySelector(".input_address_boycott_change");
-    const postalChange = document.querySelector(".input_address_postal_change");
-    const inputsChange = [userChange, phoneChange, streetChange, unityChange, cityChange, boycottChange, postalChange];
-
-    // Payment Method Modal
-    const paymentCard = document.getElementById("card-payment");
-    const closeCardBtn = document.getElementById("close_visa_card");
-    const modalCard = document.querySelector(".modal_card");
-    const visaCardBtn = document.querySelector(".visa_card_btn");
-
-    // --- SAFE JSON PARSING FOR CART ---
-    let cartItems = [];
+    const addressDiv = document.querySelector('.item_payment.address');
+    const editModal = document.getElementById('modal-edit-address');
+    const fields = {
+        full_name: 'input_user', phone: 'input_tel', address_line1: 'input_address_street',
+        address_line2: 'input_address_unit', city: 'input_address_city',
+        governorate: 'input_address_boycott', zip_code: 'input_address_postal'
+    };
+    let address = null;
     try {
-        const stored = localStorage.getItem("cards");
-        if (stored) {
-            cartItems = JSON.parse(stored);
-        }
-    } catch (error) {
-        console.error("Failed to parse cart items from localStorage:", error);
-        cartItems = [];
+        address = JSON.parse(document.getElementById('checkout-saved-address')?.textContent || 'null');
+        if (!address || typeof address.full_name !== 'string' || !address.full_name) address = null;
+    } catch {
+        address = null;
     }
 
-    // --- Payment Modal Handlers ---
-    if (paymentCard) {
-        paymentCard.addEventListener("click", () => {
-            modalCard.classList.add("modal_active");
-            layer.classList.add("layer_active");
-        });
-    }
-    if (closeCardBtn) {
-        closeCardBtn.addEventListener("click", () => {
-            modalCard.classList.remove("modal_active");
-            layer.classList.remove("layer_active");
-        });
-    }
-    if (visaCardBtn) {
-        visaCardBtn.addEventListener("click", (e) => {
-            e.preventDefault();
-            modalCard.classList.remove("modal_active");
-            layer.classList.remove("layer_active");
-        });
+    const validatedAddressModals = new WeakSet();
+
+    function zoneGovernorate() {
+        const zone = zonePicker?.selectedOptions[0];
+        return zone ? (document.documentElement.lang === 'en' ? zone.dataset.governorateEn : zone.dataset.governorateAr) : null;
     }
 
-    // --- Address Modal Handlers ---
-    if (addressDiv && addressDiv.innerHTML.trim() === "") {
-        addressDiv.innerHTML = `
-          <h4 class="title_payment">عنوان الشحن</h4>
-          <div class="box_address" style="cursor:pointer; background:#f8fafc; padding:15px; border-radius:8px; border:2px dashed #cbd5e1; text-align:center;">
-            <span style="color:#3b82f6; font-weight:bold;"><i class="fa-solid fa-plus"></i> إضافة عنوان الشحن</span>
-          </div>
-        `;
-        const boxAddress = document.querySelector(".box_address");
-        if (boxAddress) {
-            boxAddress.addEventListener("click", () => {
-                modal.classList.add("modal_active");
-                layer.classList.add("layer_active");
-            });
+    function syncZoneAddress() {
+        const governorate = zoneGovernorate();
+        if (governorate !== null) {
+            if (address) address.governorate = governorate;
+            renderAddress();
         }
     }
 
-    if (closeModal) {
-        closeModal.addEventListener("click", () => {
-            modal.classList.remove("modal_active");
-            layer.classList.remove("layer_active");
-            inputs.forEach(input => { if (input) input.style.borderColor = "#e2e8f0"; });
+    if (zonePicker) {
+        const savedZone = [...zonePicker.options].find(zone => address && [zone.dataset.governorateAr, zone.dataset.governorateEn].includes(address.governorate));
+        if (savedZone) zonePicker.value = savedZone.value;
+        syncZoneAddress();
+        updateTotalPrice();
+        zonePicker.addEventListener('change', () => {
+            syncZoneAddress();
+            document.getElementById('checkout-shipping-zone-status').textContent = '';
+            updateTotalPrice();
         });
     }
 
-    function checkInputs(inputElements) {
-        inputElements.forEach(input => {
-            if (!input) return;
-            input.style.borderColor = input.value.trim() === "" ? "#ef4444" : "#e2e8f0";
-            input.addEventListener("keyup", () => {
-                input.style.borderColor = input.value.trim() === "" ? "#ef4444" : "#e2e8f0";
-            });
-        });
+    function addressInputs(target, editing) {
+        return Object.entries(fields).map(([key, css]) => [key, target.querySelector('.' + css + (editing ? '_change' : ''))]);
     }
 
-    if (sendBtn) {
-        sendBtn.addEventListener("click", (e) => {
-            e.preventDefault();
-            const isEmpty = inputs.some(input => !input || input.value.trim() === "");
+    function updateAddressField(input, showError) {
+        const missing = showError && input.required && input.value.trim() === '';
+        if (missing) input.setAttribute('aria-invalid', 'true');
+        else input.removeAttribute('aria-invalid');
+        return missing;
+    }
 
-            if (isEmpty) {
-                checkInputs(inputs);
-            } else {
-                modal.classList.remove("modal_active");
-                layer.classList.remove("layer_active");
-
-                addressDiv.innerHTML = `
-                    <div class="address_details" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
-                        <h4 class="title_payment">عنوان الشحن</h4>
-                        <span class="change_address" style="color:var(--main-color); cursor:pointer; font-weight:bold;"><i class="fa-solid fa-pen"></i> تعديل</span>
-                    </div>
-                    <div class="content_address" style="background:#f8fafc; padding:15px; border-radius:8px; line-height:1.8; border:1px solid #e2e8f0;">
-                        <h5 id="user-Address" style="margin:0; font-size:16px; color:#0f172a;">${userInput.value}</h5>
-                        <span id="phone-Address" style="display:block; color:#64748b;">${phoneInput.value}</span>
-                        <hr style="border:0; border-top:1px solid #e2e8f0; margin:10px 0;">
-                        <span id="street-Address">${streetInput.value}</span>، 
-                        <span id="unity-Address">${unityInput.value}</span><br>
-                        <span id="city-Address">${cityInput.value}</span> - 
-                        <span id="boycott-Address">${boycottInput.value}</span><br>
-                        <span style="color:#64748b;">الرمز البريدي: </span><span id="postal-Address">${postalInput.value}</span>
-                    </div>
-                `;
-
-                const changeAddressBtn = document.querySelector(".change_address");
-                if (changeAddressBtn) {
-                    changeAddressBtn.addEventListener("click", () => {
-                        modalChange.classList.add("modal_active");
-                        layer.classList.add("layer_active");
-
-                        userChange.value = document.getElementById("user-Address").textContent;
-                        phoneChange.value = document.getElementById("phone-Address").textContent;
-                        streetChange.value = document.getElementById("street-Address").textContent;
-                        unityChange.value = document.getElementById("unity-Address").textContent;
-                        cityChange.value = document.getElementById("city-Address").textContent;
-                        boycottChange.value = document.getElementById("boycott-Address").textContent;
-                        postalChange.value = document.getElementById("postal-Address").textContent;
-                    });
-                }
+    function openAddressModal(editing) {
+        const target = editing ? editModal : modal;
+        validatedAddressModals.delete(target);
+        for (const [key, input] of addressInputs(target, editing)) {
+            input.value = address?.[key] ?? '';
+            if (key === 'governorate' && zonePicker) {
+                input.value = zoneGovernorate() ?? '';
+                input.readOnly = true;
             }
-        });
+            updateAddressField(input, false);
+        }
+        target.classList.add('modal_active');
+        layer.classList.add('layer_active');
     }
 
-    const closeChangeBtn = document.querySelector(".close_change_btn");
-    const doneChangeBtn = document.querySelector(".done_change_btn");
-
-    if (closeChangeBtn) {
-        closeChangeBtn.addEventListener("click", (e) => {
-            e.preventDefault();
-            modalChange.classList.remove("modal_active");
-            layer.classList.remove("layer_active");
-        });
+    function renderAddress() {
+        const template = document.getElementById(address ? 'checkout-address-filled' : 'checkout-address-empty');
+        if (!addressDiv || !template) return;
+        const fragment = template.content.cloneNode(true);
+        for (const node of fragment.querySelectorAll('[data-address]')) {
+            node.textContent = String(address?.[node.dataset.address] ?? '');
+        }
+        fragment.querySelector('[data-edit-address]').addEventListener('click', () => openAddressModal(Boolean(address)));
+        addressDiv.replaceChildren(fragment);
     }
 
-    if (doneChangeBtn) {
-        doneChangeBtn.addEventListener("click", (e) => {
-            e.preventDefault();
-            const isEmpty = inputsChange.some(input => !input || input.value.trim() === "");
-
-            if (isEmpty) {
-                checkInputs(inputsChange);
-            } else {
-                modalChange.classList.remove("modal_active");
-                layer.classList.remove("layer_active");
-
-                document.getElementById("user-Address").textContent = userChange.value;
-                document.getElementById("phone-Address").textContent = phoneChange.value;
-                document.getElementById("street-Address").textContent = streetChange.value;
-                document.getElementById("unity-Address").textContent = unityChange.value;
-                document.getElementById("city-Address").textContent = cityChange.value;
-                document.getElementById("boycott-Address").textContent = boycottChange.value;
-                document.getElementById("postal-Address").textContent = postalChange.value;
+    function bindAddressSave(buttonId, target, editing) {
+        const inputs = addressInputs(target, editing);
+        for (const [, input] of inputs) {
+            input.addEventListener('input', () => updateAddressField(input, validatedAddressModals.has(target)));
+        }
+        document.getElementById(buttonId)?.addEventListener('click', event => {
+            event.preventDefault();
+            validatedAddressModals.add(target);
+            const next = {};
+            let valid = true;
+            for (const [key, input] of inputs) {
+                next[key] = input.value.trim();
+                if (updateAddressField(input, true)) valid = false;
             }
+            if (!valid) return;
+            address = next;
+            target.classList.remove('modal_active');
+            layer.classList.remove('layer_active');
+            renderAddress();
         });
     }
 
-    // --- CHECKOUT SUBMISSION LOGIC ---
-    if (orderBtn) {
-        // استخدام onclick يضمن ربط الحدث مرة واحدة فقط حتى لو تكرر استدعاء الملف
-        orderBtn.onclick = () => { 
-            // 1. حاجز فوري: إذا كان الزر معطلاً (تم النقر عليه للتو)، تجاهل أي نقرات إضافية
+    if (!guestAddress) {
+        bindAddressSave('btn-save-address', modal, false);
+        bindAddressSave('btn-update-address', editModal, true);
+    }
+    document.getElementById('btn-cancel-edit')?.addEventListener('click', () => {
+        editModal.classList.remove('modal_active');
+        layer.classList.remove('layer_active');
+    });
+    document.querySelectorAll('.close_modal').forEach(button => {
+        button.addEventListener('click', () => {
+            button.closest('.container_modal')?.classList.remove('modal_active');
+            layer?.classList.remove('layer_active');
+        });
+    });
+    renderAddress();
+
+    const submitOrder = event => {
+            event.preventDefault();
             if (orderBtn.disabled) return;
             
-            let userAddressEl = document.getElementById("user-Address");
-            if (!userAddressEl || userAddressEl.textContent.trim() === "") {
-                if (modal && layer) {
-                    modal.classList.add("modal_active");
-                    layer.classList.add("layer_active");
-                }
+            if (!guestAddress && !address) {
+                openAddressModal(false);
                 return;
             }
 
-            if (!cartItems || cartItems.length === 0) {
-                showCheckoutError("عربة التسوق فارغة!", "/products");
+            const cartItems = cartItemsForQuote();
+            if (cartItems.length === 0) {
+                showCheckoutError(cartLabels.cart_empty_alert, "/products");
+                return;
+            }
+            const selectedPaymentMethod = cartPaymentMethod();
+            const branchId = cartBranchId();
+            const shippingZoneId = cartShippingZoneId();
+            if (!currentCartQuote || currentCartQuote.payment_method !== selectedPaymentMethod || (branchId && Number(branchId) !== currentCartQuote.branch_id)
+                || (shippingZoneId && Number(shippingZoneId) !== currentCartQuote.shipping_zone_id)) {
+                requestCartQuote();
                 return;
             }
 
-            // 2. تعطيل الزر فوراً وتغيير نصه قبل تجميع البيانات أو إرسال الطلب
-            const origBtnHtml = orderBtn.innerHTML;
-            orderBtn.disabled = true;
-            orderBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري التنفيذ...';
+            submitting = true;
+            renderOrderButton();
 
-            const formData = new FormData();
+            const formData = guestAddress ? new FormData(guestAddress) : new FormData();
             const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
             formData.append("csrf_token", csrfToken);
             formData.append("ajax_checkout", "1");
-            formData.append("full_name", document.getElementById("user-Address").textContent);
-            formData.append("phone", document.getElementById("phone-Address").textContent);
-            formData.append("address_line1", document.getElementById("street-Address").textContent);
-            formData.append("address_line2", document.getElementById("unity-Address").textContent);
-            formData.append("city", document.getElementById("city-Address").textContent);
-            formData.append("governorate", document.getElementById("boycott-Address").textContent);
-            formData.append("zip_code", document.getElementById("postal-Address").textContent);
-            const selectedPaymentMethod = document.querySelector('input[name="payment_method"]:checked')?.value || 'cod';
+            if (!guestAddress) {
+                for (const key of Object.keys(fields)) formData.append(key, address[key] ?? '');
+            }
             formData.append("payment_method", selectedPaymentMethod);
+            if (branchId) formData.append("branch_id", branchId);
+            if (shippingZoneId) formData.append("shipping_zone_id", shippingZoneId);
+            formData.append("quoted_total", currentCartQuote.total);
             if (activeCoupon) {
                 formData.append("applied_promo_code", activeCoupon.code);
             }
 
-            const finalTotalText = document.querySelector('.final-total-price')?.textContent || window.localStorage.getItem("total_Price") || "0";
-            const finalTotalNumeric = finalTotalText.replace(/[^\d.]/g, '');
-            formData.append("total_price", finalTotalNumeric || 0);
-
-            formData.append("products", JSON.stringify(cartItems.map(item => {
-                item.number = parseInt(item.number || item.quantity || item.qty || 1);
-                return item;
-            })));
+            formData.append("products", JSON.stringify(cartItems));
 
             fetch("/checkout/process", {
                 method: "POST",
@@ -296,40 +233,45 @@ document.addEventListener("DOMContentLoaded", () => {
                     try {
                         const data = JSON.parse(text);
                         if (data.success) {
-                            if (data.redirect && data.redirect.includes('/payment/pay')) {
-                                // لا تمسح السلة هنا، اتركها تحسباً لفشل الدفع الإلكتروني
-                                window.location.href = data.redirect;
+                            if (Number.isSafeInteger(data.payment_order_id) && data.payment_order_id > 0) {
+                                const paymentForm = document.createElement('form');
+                                paymentForm.method = 'POST';
+                                paymentForm.action = '/payment/pay';
+                                for (const [name, value] of Object.entries({ order_id: data.payment_order_id, csrf_token: csrfToken })) {
+                                    const field = document.createElement('input');
+                                    field.type = 'hidden';
+                                    field.name = name;
+                                    field.value = value;
+                                    paymentForm.append(field);
+                                }
+                                document.body.append(paymentForm);
+                                paymentForm.submit();
                             } else {
-                                // الدفع عند الاستلام (COD): امسح السلة واظهر رسالة النجاح
                                 localStorage.removeItem("cards");
                                 localStorage.removeItem("total_Price");
                                 localStorage.removeItem("activeCoupon");
 
-                                const popup = document.querySelector(".popup");
-                                if (popup) {
-                                    popup.classList.add("modal_active");
-                                    layer.classList.add("layer_active");
-                                } else {
-                                    window.location.href = data.redirect || "/my-orders";
-                                }
+                                window.location.assign(data.redirect);
                             }
                         } else {
-                            showCheckoutError(data.error || "عذراً، حدث خطأ غير متوقع.");
-                            orderBtn.disabled = false;
-                            orderBtn.innerHTML = origBtnHtml;
+                            showCheckoutError((data.error || data.message || cartLabels.checkout_unavailable) + (data.reference ? ' (' + data.reference + ')' : ''));
+                            if (res.status === 422) requestCartQuote();
+                            restoreOrderButton();
                         }
                     } catch (e) {
-                        console.error("Server response:", text);
-                        showCheckoutError("فشل استجابة السيرفر. برجاء المحاولة مرة أخرى.");
-                        orderBtn.disabled = false;
-                        orderBtn.innerHTML = origBtnHtml;
+                        console.error("Invalid checkout response");
+                        showCheckoutError(cartLabels.checkout_unavailable);
+                        restoreOrderButton();
                     }
                 })
-                .catch(err => {
-                    showCheckoutError("حدث خطأ في الاتصال: " + err.message);
-                    orderBtn.disabled = false;
-                    orderBtn.innerHTML = origBtnHtml;
+                .catch(() => {
+                    showCheckoutError(cartLabels.promo_connection_error);
+                    restoreOrderButton();
                 });
-        };
+    };
+    if (guestAddress) {
+        guestAddress.addEventListener('submit', submitOrder);
+    } else {
+        orderBtn.addEventListener('click', submitOrder);
     }
 });

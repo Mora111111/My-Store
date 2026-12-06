@@ -8,29 +8,30 @@ class AdminController {
     }
 
     public function index(): void {
-        $productModel = new Product();
-        $productsCount = $productModel->countAll();
-        // جلب عدد الأقسام بناءً على الأقسام الفعلية المربوطة بالمنتجات
-        $categoriesCount = count($productModel->getCategories());
-        
-        $ordersCount = (new Order())->countAll();
-        $commentsCount = (new Comment())->countAll();
-        $messagesCount = (new Message())->countAllContactMessages();
-        $onlineUsersCount = Session::getOnlineCount();
-        $revenueSummary = (new Order())->getRevenueSummary('2000-01-01 00:00:00', date('Y-m-d H:i:s'));
-        $totalRevenue = (float)($revenueSummary['net'] ?? 0);
-        $usersCount = (new User())->countAll();
-        $activeCouponsCount = 0;
-        foreach ((new Coupon())->getAll() as $couponRow) {
-            if ((int)($couponRow['status'] ?? 0) === 1) {
-                $activeCouponsCount++;
-            }
+        $branchId = AdminAccess::branchId();
+        $productsCount = AdminAccess::canAccessModule('products') ? (new Product())->countAll() : null;
+        $categoriesCount = AdminAccess::canAccessModule('categories') ? count((new Category())->getActive()) : null;
+        $commentsCount = AdminAccess::canAccessModule('comments') ? (new Comment())->countAll() : null;
+        $messagesCount = AdminAccess::canAccessModule('messages') ? (new Message())->countAll() : null;
+        $onlineUsersCount = AdminAccess::canAccessModule('online_visitors') ? Session::getOnlineCount() : null;
+        $usersCount = AdminAccess::canAccessModule('users') ? (new User())->countAll() : null;
+        $activeCouponsCount = AdminAccess::canAccessModule('coupons') ? (new Coupon())->countRuntimeActive() : null;
+        $onboardingDismissed = Session::get('onboarding_dismissed');
+        $onboardingSteps = AdminAccess::isFullAdmin() && $onboardingDismissed !== true
+            ? $this->onboardingSteps($categoriesCount ?? 0, $productsCount ?? 0) : [];
+
+        $ordersCount = $pendingOrdersCount = $totalRevenue = null;
+        if (AdminAccess::canAccessModule('orders')) {
+            $orderModel = new Order();
+            $orderBranch = AdminAccess::branchId(requireMultiBranch: false);
+            $ordersCount = $orderModel->countAll($orderBranch);
+            $pendingOrdersCount = $orderModel->countPending($orderBranch);
+            $orderModel->reclaimAbandonedOrders(30);
         }
-        $pendingOrdersCount = (new Order())->countPending();
-        
-        // نظام الاسترجاع التلقائي (The Reaper)
-        $orderModel = new \App\Models\Order(); 
-        $orderModel->reclaimAbandonedOrders(30);
+        if (AdminAccess::canAccessModule('finance')) {
+            $revenueSummary = (new Order())->getRevenueSummary('2000-01-01 00:00:00', date('Y-m-d H:i:s'), $branchId);
+            $totalRevenue = (float)($revenueSummary['net'] ?? 0);
+        }
         
         $showSearch = false;
         $pageIcon = 'fa-house';
@@ -39,6 +40,27 @@ class AdminController {
         require_once APP_DIR . '/Views/admin/layout_start.php';
         require_once APP_DIR . '/Views/admin/dashboard.php';
         require_once APP_DIR . '/Views/admin/layout_end.php';
+    }
+
+    public function dismissOnboarding(): never {
+        AdminAccess::requireFullAdmin();
+        Session::set('onboarding_dismissed', ($_POST['restore'] ?? null) !== '1');
+        header('Location: /admin', true, 303);
+        exit;
+    }
+
+    private function onboardingSteps(int $categories, int $products): array {
+        $branding = Setting::getBranding();
+        $settings = (new Setting())->getSettings();
+        $customized = Setting::hasConfiguredStoreName($settings)
+            || ManagedImage::path($branding['store_logo']) !== null || ManagedImage::path($branding['store_logo'], true) !== null;
+        $shipping = (float)($settings['shipping_cost'] ?? 0) > 0 || (bool)(new ShippingZone())->active();
+        return [
+            ['onboarding_branding', '/admin/settings#store_name_ar', $customized],
+            ['onboarding_category', '/admin/categories', $categories > 0],
+            ['onboarding_product', '/admin/products', $products > 0],
+            ['onboarding_shipping', '/admin/settings#checkout-shipping-settings', $shipping],
+        ];
     }
 
     public function onlineVisitors() {

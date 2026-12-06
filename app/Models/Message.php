@@ -8,6 +8,10 @@ class Message {
         return (int)$this->db->query("SELECT COUNT(*) FROM contact_messages")->fetchColumn();
     }
 
+    public function countAll(): int {
+        return $this->countAllContactMessages() + (int)$this->db->query("SELECT COUNT(*) FROM messages")->fetchColumn();
+    }
+
     public function getAllContactMessages(): array {
         $stmt = $this->db->query("SELECT * FROM contact_messages ORDER BY id DESC");
         return $stmt->fetchAll();

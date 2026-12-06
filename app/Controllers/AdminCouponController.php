@@ -16,30 +16,34 @@ class AdminCouponController {
     }
     public function store(): void {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            DemoGuard::blockIfDemo(false, '/admin/coupons');
             if (!isset($_POST['csrf_token']) || !CSRF::validate($_POST['csrf_token'])) {
                 $_SESSION['toast_msg'] = 'فشل التحقق الأمني.'; $_SESSION['toast_type'] = 'error';
                 header('Location: /admin/coupons'); exit;
             }
-            $couponModel = new Coupon();$target_type = $_POST['target_type'] ?? 'all';$data = [
-                'code' => strtoupper(trim($_POST['code'] ?? '')),
-                'discount_type' => $_POST['discount_type'] ?? 'percentage',
-                'discount_value' => floatval($_POST['discount_value'] ?? 0),
-                'target_type' => $target_type,
-                'target_product_id' => $target_type === 'specific_product' ? intval($_POST['target_product_id'] ?? 0) : 0,                 'show_strikethrough' => isset($_POST['show_strikethrough']) ? 1 : 0
-            ];
             try {
-                $couponModel->create($data);$_SESSION['toast_msg'] = 'تم إضافة كود الخصم بنجاح!';
-                $_SESSION['toast_type'] = 'success';
-            } catch (PDOException $e) {$_SESSION['toast_msg'] = 'حدث خطأ. قد يكون كود الخصم مكرراً.';
-                $_SESSION['toast_type'] = 'error';
+                $saved = (new Coupon())->create($_POST);
+                if ($saved) {
+                    AuditLog::record('coupon.create', 'coupon', (int)Database::getInstance()->getConnection()->lastInsertId());
+                }
+                Session::set('toast_msg', lang($saved ? 'coupon_saved' : 'checkout_coupon_unavailable'));
+                Session::set('toast_type', $saved ? 'success' : 'error');
+            } catch (PDOException $error) {
+                error_log('Coupon creation failed: ' . $error);
+                Session::set('toast_msg', lang('checkout_coupon_unavailable'));
+                Session::set('toast_type', 'error');
             }
         }
         header('Location: /admin/coupons'); exit;
     }
     public function delete(): void {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            DemoGuard::blockIfDemo(false, '/admin/coupons');
             if (isset($_POST['csrf_token']) && CSRF::validate($_POST['csrf_token'])) {
-                (new Coupon())->delete(intval($_POST['id'] ?? 0));
+                $id = intval($_POST['id'] ?? 0);
+                if ((new Coupon())->delete($id)) {
+                    AuditLog::record('coupon.delete', 'coupon', $id);
+                }
                 $_SESSION['toast_msg'] = 'تم حذف الكود بنجاح.'; $_SESSION['toast_type'] = 'success';
             }
         }
@@ -47,8 +51,13 @@ class AdminCouponController {
     }
     public function toggle(): void {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            DemoGuard::blockIfDemo(false, '/admin/coupons');
             if (isset($_POST['csrf_token']) && CSRF::validate($_POST['csrf_token'])) {
-                (new Coupon())->toggleStatus(intval($_POST['id'] ?? 0), intval($_POST['current_status'] ?? 0));
+                $id = intval($_POST['id'] ?? 0);
+                $status = intval($_POST['current_status'] ?? 0);
+                if ((new Coupon())->toggleStatus($id, $status)) {
+                    AuditLog::record('coupon.toggle', 'coupon', $id, ['active' => !$status]);
+                }
                 $_SESSION['toast_msg'] = 'تم تحديث حالة الكود.'; $_SESSION['toast_type'] = 'success';
             }
         }

@@ -9,7 +9,6 @@ class AdminCommentController {
 
     public function index(): void {
         $commentModel = new Comment();
-        // جلب التعليقات مع إيميل المستخدم
         $comments = $commentModel->getAllWithUserEmail();
         $showSearch = true;
         $toast_msg = $_SESSION['toast_msg'] ?? '';
@@ -24,6 +23,7 @@ class AdminCommentController {
 
     public function reply(): void {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            DemoGuard::blockIfDemo(false, '/admin/comments');
             if (!isset($_POST['csrf_token']) || !CSRF::validate($_POST['csrf_token'])) {
                 $_SESSION['toast_msg'] = 'فشل التحقق من أمان الطلب.';
                 $_SESSION['toast_type'] = 'error';
@@ -49,6 +49,7 @@ class AdminCommentController {
 
     public function delete(): void {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            DemoGuard::blockIfDemo(false, '/admin/comments');
             if (!isset($_POST['csrf_token']) || !CSRF::validate($_POST['csrf_token'])) {
                 $_SESSION['toast_msg'] = 'فشل التحقق من أمان الطلب.';
                 $_SESSION['toast_type'] = 'error';

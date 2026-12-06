@@ -1,22 +1,12 @@
 <?php
 $currentLang = $_SESSION['lang'] ?? 'ar';
 $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
+$storeName = htmlspecialchars(Setting::getStoreName($currentLang), ENT_QUOTES, 'UTF-8');
+$storeLogoUrl = htmlspecialchars(Setting::getLogoUrl(), ENT_QUOTES, 'UTF-8');
+$storeFaviconUrl = htmlspecialchars(Setting::getFaviconUrl(), ENT_QUOTES, 'UTF-8');
+$storePrimaryColor = htmlspecialchars(Setting::getPrimaryColor(), ENT_QUOTES, 'UTF-8');
 
-$maintenanceSetting = new Setting();
-$sysSettings = $maintenanceSetting->getSettings();
-if (!empty($sysSettings['maintenance_mode'])) {
-    $isAdmin = isset($_SESSION['user_role']) && $_SESSION['user_role'] === 'admin';
-    $currentUri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
-    $isLoginRoute = in_array($currentUri, ['/login', '/auth/google/login', '/auth/google/callback', '/switch-lang'], true);
-
-    if (!$isAdmin && !$isLoginRoute) {
-        $m_title = lang('maintenance_title');
-        $m_heading = lang('maintenance_heading');
-        $m_desc = lang('maintenance_desc');
-        echo '<!DOCTYPE html><html lang="' . $currentLang . '" dir="' . $pageDir . '"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>' . $m_title . '</title><link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700&display=swap" rel="stylesheet"><style>body{font-family: "Tajawal", sans-serif; background:#f8fafc; display:flex; justify-content:center; align-items:center; height:100vh; margin:0; padding:20px;} .box{text-align:center; background:#fff; padding:50px 30px; border-radius:20px; box-shadow:0 10px 25px rgba(0,0,0,0.05); max-width:500px;} h1{color:#0f172a; font-size:28px; margin-bottom:15px;} p{color:#64748b; font-size:18px; line-height:1.6;}</style></head><body><div class="box"><img src="/images/logos/logo.png" alt="Logo" style="max-height:80px; margin-bottom:20px;"><h1>' . $m_heading . '</h1><p>' . $m_desc . '</p></div></body></html>';
-        exit;
-    }
-}
+$navigationCategories = (new Category())->getActive();
 $recentNotifications = [];
 $unreadNotifCount = 0;
 $notificationLocale = $currentLang === 'en' ? 'en' : 'ar';
@@ -37,14 +27,20 @@ if (isset($_SESSION['user_id'])) {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="stylesheet" href="/css/all.min.css" />
-  <link rel="stylesheet" href="/style.css" />
-  <link rel="icon" href="/images/icons/shopping-cart_head.png">
-  <title>MY Store - <?= lang('home') ?></title>
+  <link rel="stylesheet" href="<?= Asset::url('/css/all.min.css') ?>" />
+  <link rel="stylesheet" href="<?= Asset::url('/css/cairo.css') ?>" />
+  <link rel="stylesheet" href="<?= Asset::url('/style.css') ?>" />
+  <script defer src="<?= Asset::url('/Js/catalog-filters.js') ?>"></script>
+  <style>:root { --main-color: <?= $storePrimaryColor ?>; }</style>
+  <link rel="icon" href="<?= $storeFaviconUrl ?>">
+  <?php Seo::render($seoProduct ?? null, $seoProductPrice ?? null, $catalog ?? null); ?>
+  <?php require APP_DIR . '/Views/partials/cart_dictionary.php'; ?>
+  <script>window.STORE_IMAGE_HOSTS = <?= json_encode(Product::allowedImageHosts(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
   <meta name="csrf-token" content="<?= CSRF::generate() ?>">
+  <?php require APP_DIR . '/Views/partials/storefront_head.php'; ?>
 
   <style>
-    /* درع حماية الهيدر */
+
     .safe-header {
       background-color: rgba(255, 255, 255, 0.98);
       backdrop-filter: blur(8px);
@@ -69,9 +65,8 @@ if (isset($_SESSION['user_id'])) {
     .safe-search input { border: none; background: transparent; width: 100%; padding: 8px 0; outline: none; font-size: 14px; font-family: inherit; }
     .safe-search button { background: none; border: none; color: var(--main-color); font-size: 18px; cursor: pointer; margin-inline-start: 10px; }
     
-    .safe-logo img { max-height: 50px; }
-    
-    /* زر تغيير اللغة الأنيق */
+    .safe-logo { display: flex; align-items: center; flex: 0 0 auto; }
+
     .lang-switch-btn {
         background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0; padding: 6px 12px;
         border-radius: 20px; font-size: 14px; font-weight: 700; text-decoration: none;
@@ -80,6 +75,7 @@ if (isset($_SESSION['user_id'])) {
     .lang-switch-btn:hover { background: #e2e8f0; color: var(--main-color); }
 
     .profile-dropdown-container { position: relative; }
+    .profile-trigger { padding: 0; border: 0; background: transparent; }
     html[dir="ltr"] .profile-menu::before { left: 25px; right: auto; }
     html[dir="rtl"] .profile-menu::before { right: 25px; left: auto; }
 
@@ -117,6 +113,10 @@ if (isset($_SESSION['user_id'])) {
       color: inherit; text-decoration: none; overflow-wrap: anywhere;
     }
     .notif-item:last-child { border-bottom: 0; }
+    button.notif-item {
+      width: 100%; border-inline: 0; border-block-start: 0;
+      background: transparent; text-align: start; font: inherit; cursor: pointer;
+    }
     .notif-item.is-unread { background: #eff6ff; }
     .notif-item.is-unread::before {
       content: ""; position: absolute; top: 1.05rem; inset-inline-start: 0.75rem;
@@ -128,8 +128,10 @@ if (isset($_SESSION['user_id'])) {
     .notif-item-meta span { color: #0369a1; }
     .notif-empty { padding: 1.25rem 1rem; margin: 0; text-align: center; }
 
+    .mobile-toggle, button.nav_menu_close { background: transparent; border: 0; }
     .mobile-toggle { display: none; }
     .mobile-sidebar-content { display: none; }
+    .mobile-sidebar-content .cart_count { margin-inline-start: auto; background: #ef4444; color: #fff; padding: 2px 8px; border-radius: 10px; font-size: 13px; }
     .mobile-nav-backdrop { display: none; }
 
     @media (max-width: 800px) {
@@ -183,20 +185,11 @@ if (isset($_SESSION['user_id'])) {
 
       .safe-logo {
         order: 3;
-        flex: 0 0 auto;
         margin: 0;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
       }
 
-      .safe-logo img,
       .safe-logo .nav_logo {
-        max-height: 2.125rem !important;
-        width: auto !important;
-        max-width: 24vw !important;
-        object-fit: contain;
-        border-radius: 0.375rem;
+        max-width: min(160px, 29vw);
       }
 
       .safe-icons {
@@ -319,6 +312,8 @@ if (isset($_SESSION['user_id'])) {
         color: #ffffff !important;
       }
 
+      .mobile-sidebar-content .logout-link, .mobile-sidebar-content .logout-link i { color: #ef4444 !important; }
+
       .mob-btn i {
         color: #38bdf8;
         font-size: 1.125rem;
@@ -378,9 +373,10 @@ if (isset($_SESSION['user_id'])) {
       
       <div class="safe-right">
         
-        <div class="mobile-toggle" id="nav-toggle">
-          <i class="fa-solid fa-bars"></i>
-        </div>
+        <button type="button" class="mobile-toggle" id="nav-toggle" aria-controls="nav-menu" aria-expanded="false"
+          aria-label="<?= $currentLang === 'ar' ? 'القائمة' : 'Menu' ?>">
+          <i class="fa-solid fa-bars" aria-hidden="true"></i>
+        </button>
 
         <?php if (isset($_SESSION['user_id'])): ?>
           <div class="notif-dropdown-container">
@@ -402,17 +398,16 @@ if (isset($_SESSION['user_id'])) {
                   $notifIsRead = (int)$notification['is_read'];
                   $notifTitle = htmlspecialchars($notification['title_' . $notificationLocale], ENT_QUOTES, 'UTF-8');
                   $notifMessage = (string)($notification['message_' . $notificationLocale] ?? '');
-                  $notifLink = (string)($notification['link'] ?? '');
+                  $notifLink = RequestContext::localPath($notification['link'] ?? null);
+                  $notifHasLink = $notifLink !== '/';
+                  $notifTag = $notifHasLink ? 'a' : 'button';
                   $notifTime = (string)$notification['created_at'];
-                  if (!str_starts_with($notifLink, '/') || str_starts_with($notifLink, '//')
-                      || str_contains($notifLink, '\\') || preg_match('/[\x00-\x20\x7f]/', $notifLink)) {
-                      $notifLink = '#';
-                  }
                   if ($notification['type'] === 'order') {
                       $notifTitle = preg_replace('/(#[0-9]+)$/', '<bdi dir="ltr">$1</bdi>', $notifTitle);
                   }
                   ?>
-                  <a class="notif-item<?= $notifIsRead ? '' : ' is-unread' ?>" href="<?= htmlspecialchars($notifLink, ENT_QUOTES, 'UTF-8') ?>"
+                  <<?= $notifTag ?> class="notif-item<?= $notifIsRead ? '' : ' is-unread' ?>"
+                    <?= $notifHasLink ? 'href="' . htmlspecialchars($notifLink, ENT_QUOTES, 'UTF-8') . '"' : 'type="button"' ?>
                     data-notif-id="<?= (int)$notification['id'] ?>" data-is-read="<?= $notifIsRead ?>">
                     <strong><?= $notifTitle ?></strong>
                     <?php if ($notifMessage !== ''): ?>
@@ -420,9 +415,9 @@ if (isset($_SESSION['user_id'])) {
                     <?php endif; ?>
                     <span class="notif-item-meta">
                       <time dir="ltr" datetime="<?= htmlspecialchars(str_replace(' ', 'T', $notifTime), ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($notifTime, ENT_QUOTES, 'UTF-8') ?></time>
-                      <span><?= lang('notifications_view_details') ?></span>
+                      <?php if ($notifHasLink): ?><span><?= lang('notifications_view_details') ?></span><?php endif; ?>
                     </span>
-                  </a>
+                  </<?= $notifTag ?>>
                 <?php endforeach; ?>
               </div>
             </section>
@@ -430,18 +425,18 @@ if (isset($_SESSION['user_id'])) {
         <?php endif; ?>
 
         <div class="safe-icons nav_btns">
-          <!-- زر تغيير اللغة -->
           <?php if ($currentLang === 'ar'): ?>
-            <a href="/switch-lang?lang=en" class="lang-switch-btn"><i class="fa-solid fa-globe"></i> EN</a>
+            <?= CSRF::languageButton('en', '<i class="fa-solid fa-globe"></i> EN', 'lang-switch-btn', '') ?>
           <?php else: ?>
-            <a href="/switch-lang?lang=ar" class="lang-switch-btn"><i class="fa-solid fa-globe"></i> AR</a>
+            <?= CSRF::languageButton('ar', '<i class="fa-solid fa-globe"></i> AR', 'lang-switch-btn', '') ?>
           <?php endif; ?>
 
           <div class="login_toggle profile-dropdown-container">
             <?php if (isset($_SESSION['user_id'])): ?>
-              <a href="javascript:void(0);" class="login_link profile-trigger" id="profile-btn">
-                <i class="fa-solid fa-circle-user" style="color: var(--main-color); font-size: 26px;"></i>
-              </a>
+              <button type="button" class="login_link profile-trigger" id="profile-btn" aria-controls="profile-menu"
+                aria-expanded="false" aria-label="<?= htmlspecialchars(lang('account')) ?>">
+                <i class="fa-solid fa-circle-user" aria-hidden="true" style="color: var(--main-color); font-size: 26px;"></i>
+              </button>
               <div class="profile-menu" id="profile-menu" style="<?= $pageDir === 'rtl' ? 'right:-15px; left:auto;' : 'left:-15px; right:auto;' ?>">
                 <div class="profile-header">
                   <?= lang('hello') ?>، <span><?php echo (isset($_SESSION['user_name']) && !empty(trim($_SESSION['user_name']))) ? htmlspecialchars(explode(' ', trim($_SESSION['user_name']))[0]) : lang('guest_user'); ?></span> 👋
@@ -454,7 +449,7 @@ if (isset($_SESSION['user_id'])) {
                     <li><a href="/my-orders"><i class="fa-solid fa-box-open"></i> <?= lang('my_orders') ?></a></li>
                     <li><a href="/my-messages"><i class="fa-solid fa-envelope"></i> <?= lang('my_messages') ?></a></li>
                   <?php endif; ?>
-                  <li><a href="/logout" class="logout-link"><i class="fa-solid fa-arrow-right-from-bracket"></i> <?= lang('logout') ?></a></li>
+                  <li><?= CSRF::action('/logout', '<i class="fa-solid fa-arrow-right-from-bracket"></i> ' . htmlspecialchars(lang('logout')), 'logout-link', [], '') ?></li>
                 </ul>
               </div>
             <?php else: ?>
@@ -462,20 +457,22 @@ if (isset($_SESSION['user_id'])) {
             <?php endif; ?>
           </div>
 
-          <div class="nav_shop" id="cart-shop" style="position: relative; display: flex; cursor: pointer;">
+          <button type="button" class="nav_shop" id="cart-shop" data-cart-open aria-controls="cart-drawer" aria-expanded="false" aria-label="<?= htmlspecialchars(lang('cart'), ENT_QUOTES, 'UTF-8') ?>">
             <img src="/images/icons/cart.png" alt="" style="width: 26px;">
-            <span class="cart_count" style="position: absolute; top: -5px; <?= $pageDir === 'rtl' ? 'right' : 'left' ?>: -8px; background: #e35f26; color: white; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; display: flex; justify-content: center; align-items: center; font-weight: bold;">0</span>
-          </div>
+            <span class="cart_count" data-empty aria-hidden="true">0</span>
+          </button>
         </div>
 
         <div class="nav_menu" id="nav-menu">
-          <i class="fa-solid fa-xmark nav_menu_close" id="menu-close"></i>
+          <button type="button" class="nav_menu_close" id="menu-close" aria-label="<?= $currentLang === 'ar' ? 'إغلاق القائمة' : 'Close menu' ?>">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+          </button>
           
           <div class="mobile-sidebar-content">
               <?php if ($currentLang === 'ar'): ?>
-                <a href="/switch-lang?lang=en" class="mob-btn" style="background:#f1f5f9;"><i class="fa-solid fa-globe"></i> English</a>
+                <?= CSRF::languageButton('en', '<i class="fa-solid fa-globe"></i> English', 'mob-btn', 'background:#f1f5f9;') ?>
               <?php else: ?>
-                <a href="/switch-lang?lang=ar" class="mob-btn" style="background:#f1f5f9;"><i class="fa-solid fa-globe"></i> العربية</a>
+                <?= CSRF::languageButton('ar', '<i class="fa-solid fa-globe"></i> العربية', 'mob-btn', 'background:#f1f5f9;') ?>
               <?php endif; ?>
 
               <?php if (isset($_SESSION['user_id'])): ?>
@@ -486,25 +483,27 @@ if (isset($_SESSION['user_id'])) {
                       <a href="/my-orders" class="mob-btn"><i class="fa-solid fa-box-open"></i> <?= lang('my_orders') ?></a>
                       <a href="/my-messages" class="mob-btn"><i class="fa-solid fa-envelope"></i> <?= lang('my_messages') ?></a>
                   <?php endif; ?>
-                  <a href="/logout" class="mob-btn" style="color: #ef4444;"><i class="fa-solid fa-arrow-right-from-bracket" style="color: #ef4444;"></i> <?= lang('logout') ?></a>
+                  <?= CSRF::action('/logout', '<i class="fa-solid fa-arrow-right-from-bracket"></i> ' . htmlspecialchars(lang('logout')), 'mob-btn logout-link') ?>
               <?php else: ?>
                   <a href="/login" class="mob-btn"><i class="fa-solid fa-user-lock"></i> <?= lang('login') ?></a>
               <?php endif; ?>
               
-              <div class="mob-btn" onclick="document.getElementById('cart-shop').click();" style="justify-content: space-between;">
-                  <div style="display:flex; align-items:center; gap:12px;">
-                      <i class="fa-solid fa-cart-shopping"></i> <span><?= lang('cart') ?></span>
-                  </div>
-                  <span class="cart_count" style="background:#ef4444; color:#fff; padding:2px 8px; border-radius:10px; font-size:13px;">0</span>
-              </div>
+              <button type="button" class="mob-btn" data-cart-open aria-controls="cart-drawer" aria-expanded="false">
+                  <i class="fa-solid fa-cart-shopping" aria-hidden="true"></i>
+                  <span><?= lang('cart') ?></span>
+                  <span class="cart_count">0</span>
+              </button>
           </div>
 
           <ul class="safe-links nav-list">
             <?php $currentUri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH); ?>
             <li class="nav-item"><a href="/store" class="nav_link <?= ($currentUri === '/store') ? 'active' : '' ?>"><?= lang('home') ?></a></li>
             <li class="nav-item"><a href="/products" class="nav_link <?= ($currentUri === '/products' || $currentUri === '/product') ? 'active' : '' ?>"><?= lang('products') ?></a></li>
-            <li class="nav-item"><a href="/services" class="nav_link <?= ($currentUri === '/services') ? 'active' : '' ?>"><?= lang('services') ?></a></li>
-            <li class="nav-item"><a href="/about" class="nav_link <?= ($currentUri === '/about') ? 'active' : '' ?>"><?= lang('about') ?></a></li>
+            <?php foreach (['services', 'about'] as $feature): ?>
+              <?php if (Setting::isFeatureEnabled($feature)): ?>
+                <li class="nav-item"><a href="/<?= $feature ?>" class="nav_link <?= $currentUri === '/' . $feature ? 'active' : '' ?>"><?= lang($feature) ?></a></li>
+              <?php endif; ?>
+            <?php endforeach; ?>
             <li class="nav-item"><a href="/contact" class="nav_link <?= ($currentUri === '/contact') ? 'active' : '' ?>"><?= lang('contact') ?></a></li>
           </ul>
         </div>
@@ -512,13 +511,24 @@ if (isset($_SESSION['user_id'])) {
         <div class="mobile-nav-backdrop" id="mobile-nav-backdrop"></div>
       </div>
 
-      <form action="/products" method="GET" class="safe-search">
-          <button type="submit"><i class="fa-solid fa-magnifying-glass"></i></button>
-          <input type="text" name="search" placeholder="<?= lang('search_placeholder') ?>" value="<?php echo htmlspecialchars($_GET['search'] ?? ''); ?>">
+      <form action="/products" method="GET" class="safe-search" data-catalog-autocomplete>
+          <button type="submit" aria-label="<?= htmlspecialchars(lang('search_placeholder')) ?>"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>
+          <?php foreach ($catalog['filters']['attrs'] ?? [] as $code => $values): ?>
+            <?php foreach ($values as $id): ?>
+              <input type="hidden" name="attrs[<?= htmlspecialchars($code) ?>][]" value="<?= (int)$id ?>">
+            <?php endforeach; ?>
+          <?php endforeach; ?>
+          <?php foreach (array_diff_key($catalog['params'] ?? [], ['search' => true, 'attrs' => true]) as $name => $value): ?>
+            <?php foreach ((array)$value as $entry): ?>
+              <input type="hidden" name="<?= htmlspecialchars(is_array($value) ? $name . '[]' : $name) ?>" value="<?= htmlspecialchars((string)$entry) ?>">
+            <?php endforeach; ?>
+          <?php endforeach; ?>
+          <input type="search" name="search" maxlength="120" autocomplete="off" aria-label="<?= htmlspecialchars(lang('search_placeholder')) ?>"
+            placeholder="<?= htmlspecialchars(lang('search_placeholder')) ?>" value="<?= htmlspecialchars($catalog['filters']['search'] ?? '') ?>">
       </form>
 
-      <a href="/" class="safe-logo">
-        <img src="/images/logos/logo.png" alt="MY Store Logo" class="nav_logo" />
+      <a href="/store" class="safe-logo">
+        <img src="<?= $storeLogoUrl ?>" alt="<?= $storeName ?>" class="nav_logo" />
       </a>
 
     </nav>
@@ -540,29 +550,5 @@ if (isset($_SESSION['user_id'])) {
     window.addEventListener('resize', syncHeaderOffset);
   }
   window.addEventListener('load', syncHeaderOffset);
-})();
-(function () {
-  var menu = document.getElementById('nav-menu');
-  var backdrop = document.getElementById('mobile-nav-backdrop');
-  if (!menu || !backdrop) return;
-  function syncBackdrop() {
-    if (menu.classList.contains('show_menu')) {
-      backdrop.classList.add('active');
-    } else {
-      backdrop.classList.remove('active');
-    }
-  }
-  if (typeof MutationObserver !== 'undefined') {
-    new MutationObserver(syncBackdrop).observe(menu, { attributes: true, attributeFilter: ['class'] });
-  }
-  menu.addEventListener('click', function (e) {
-    if (e.target.closest('.nav_link, .mob-btn')) {
-      backdrop.classList.remove('active');
-    }
-  });
-  backdrop.addEventListener('click', function () {
-    menu.classList.remove('show_menu');
-    backdrop.classList.remove('active');
-  });
 })();
 </script>

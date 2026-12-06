@@ -1,5 +1,7 @@
 <?php
 class Notification {
+    private const RETURN_LINK_PATTERN = '^(/admin/returns|/my-orders/returns?)([/?#]|$)|^/my-orders([?]([^#]*&)?(return(_id)?=|tab=returns(&|#|$))|#returns?([/?]|$))';
+    private const RETURN_CODE_PATTERN = '^RET-[0-9A-F]{20}$';
     private static bool $tableChecked = false;
     private PDO $db;
 
@@ -12,7 +14,7 @@ class Notification {
             return;
         }
 
-        $this->db->exec("CREATE TABLE IF NOT EXISTS notifications (
+        Schema::table($this->db, 'notifications', "CREATE TABLE IF NOT EXISTS notifications (
             id INT AUTO_INCREMENT PRIMARY KEY,
             user_id INT NOT NULL,
             type VARCHAR(50) NOT NULL DEFAULT 'order',
@@ -37,21 +39,35 @@ class Notification {
 
     public function getRecentForUser(int $userId, int $limit = 15): array {
         $this->ensureTableExists();
-        $stmt = $this->db->prepare("SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?");
+        [$filter, $values] = self::scope();
+        $stmt = $this->db->prepare("SELECT * FROM notifications WHERE user_id = ?$filter ORDER BY created_at DESC, id DESC LIMIT ?");
         $stmt->bindValue(1, $userId, PDO::PARAM_INT);
-        $stmt->bindValue(2, max(0, $limit), PDO::PARAM_INT);
+        foreach ($values as $index => $value) {
+            $stmt->bindValue($index + 2, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $stmt->bindValue(count($values) + 2, max(0, $limit), PDO::PARAM_INT);
         $stmt->execute();
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public function getUnreadCount(int $userId): int {
         $this->ensureTableExists();
-        $stmt = $this->db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0");
-        $stmt->execute([$userId]);
+        [$filter, $values] = self::scope();
+        $stmt = $this->db->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0$filter");
+        $stmt->execute([$userId, ...$values]);
         return (int)$stmt->fetchColumn();
     }
 
     public function markAsRead(int $notificationId, int $userId): bool {
+        [$filter, $values] = self::scope();
+        if ($filter !== '') {
+            $this->ensureTableExists();
+            $visible = $this->db->prepare("SELECT 1 FROM notifications WHERE user_id = ? AND id = ?$filter");
+            $visible->execute([$userId, $notificationId, ...$values]);
+            if ($visible->fetchColumn() === false) {
+                return false;
+            }
+        }
         return $this->markUnread($userId, ' AND id = ?', [$notificationId]);
     }
 
@@ -67,7 +83,28 @@ class Notification {
 
     private function markUnread(int $userId, string $filter = '', array $parameters = []): bool {
         $this->ensureTableExists();
-        $stmt = $this->db->prepare("UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0" . $filter);
-        return $stmt->execute([$userId, ...$parameters]);
+        [$scope, $values] = self::scope();
+        $stmt = $this->db->prepare("UPDATE notifications SET is_read = 1 WHERE user_id = ? AND is_read = 0$filter$scope");
+        return $stmt->execute([$userId, ...$parameters, ...$values]);
+    }
+
+    private static function scope(): array {
+        $types = AdminAccess::notificationTypes();
+        $values = $types ?? [];
+        $filter = '';
+        if ($types !== null) {
+            $filter = $types ? ' AND type IN (' . implode(', ', array_fill(0, count($types), '?')) . ')' : ' AND 1 = 0';
+            $branch = AdminAccess::branchId(requireMultiBranch: false);
+            if ($branch !== null && in_array('order', $types, true)) {
+                $filter .= " AND (type <> 'order' OR EXISTS (SELECT 1 FROM orders WHERE id = notifications.reference_id AND branch_id = ?))";
+                $values[] = $branch;
+            }
+        }
+        if (!Plan::hasFeature('returns_refunds')) {
+            $filter .= " AND NOT (type IN ('return', 'return_request', 'refund') OR COALESCE(link, '') REGEXP ?
+                OR (type = 'order' AND COALESCE(link, '') = '/my-orders' AND COALESCE(message_en, '') REGEXP ?))";
+            array_push($values, self::RETURN_LINK_PATTERN, self::RETURN_CODE_PATTERN);
+        }
+        return [$filter, $values];
     }
 }

@@ -1,8 +1,85 @@
+const cartLabels = window.STORE_CART_LABELS;
+const storeCurrency = cartLabels.currency_egp;
+
+const navMenu = document.getElementById('nav-menu');
+const navToggle = document.getElementById('nav-toggle');
+const navClose = document.getElementById('menu-close');
+const navBackdrop = document.getElementById('mobile-nav-backdrop');
+
+if (navMenu && navToggle) {
+    function setNavOpen(open, restoreFocus = false) {
+        navMenu.classList.toggle('show_menu', open);
+        navBackdrop?.classList.toggle('active', open);
+        navToggle.setAttribute('aria-expanded', String(open));
+        if (open) navClose?.focus();
+        if (restoreFocus) navToggle.focus();
+    }
+
+    navToggle.addEventListener('click', () => setNavOpen(!navMenu.classList.contains('show_menu')));
+    navClose?.addEventListener('click', () => setNavOpen(false, true));
+    navBackdrop?.addEventListener('click', () => setNavOpen(false, true));
+    navMenu.addEventListener('click', event => {
+        if (event.target.closest('a[href], .mob-btn')) setNavOpen(false);
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && navMenu.classList.contains('show_menu')) setNavOpen(false, true);
+    });
+}
+
+const pendingSubmissions = new Map();
+document.addEventListener('submit', event => {
+    if (event.defaultPrevented || !(event.target instanceof HTMLFormElement)) return;
+    const form = event.target;
+    if (pendingSubmissions.has(form)) {
+        event.preventDefault();
+        return;
+    }
+
+    const submitter = event.submitter || form.querySelector('button[type="submit"], input[type="submit"]');
+    const busy = form.getAttribute('aria-busy');
+    const disabled = submitter?.disabled;
+    const ariaDisabled = submitter?.getAttribute('aria-disabled');
+    function restore() {
+        if (busy === null) form.removeAttribute('aria-busy');
+        else form.setAttribute('aria-busy', busy);
+        if (!submitter) return;
+        submitter.disabled = disabled;
+        if (ariaDisabled === null) submitter.removeAttribute('aria-disabled');
+        else submitter.setAttribute('aria-disabled', ariaDisabled);
+    }
+
+    const timer = window.setTimeout(() => {
+        if (event.defaultPrevented) {
+            pendingSubmissions.delete(form);
+            return;
+        }
+        form.setAttribute('aria-busy', 'true');
+        if (submitter) {
+            submitter.setAttribute('aria-disabled', 'true');
+            if (!submitter.name) submitter.disabled = true;
+        }
+    }, 0);
+    pendingSubmissions.set(form, { timer, restore });
+});
+
+window.addEventListener('pageshow', () => {
+    for (const { timer, restore } of pendingSubmissions.values()) {
+        window.clearTimeout(timer);
+        restore();
+    }
+    pendingSubmissions.clear();
+});
+
 document.addEventListener("DOMContentLoaded", function() {
     const profileBtn = document.getElementById('profile-btn');
     const profileMenu = document.getElementById('profile-menu');
     const notifBtn = document.getElementById('notif-btn');
     const notifMenu = document.getElementById('notif-menu');
+
+    const setProfileMenuOpen = (open) => {
+        profileMenu.style.display = open ? 'block' : 'none';
+        profileBtn.setAttribute('aria-expanded', String(open));
+    };
 
     const setNotificationMenuOpen = (open) => {
         if (notifBtn && notifMenu) {
@@ -15,17 +92,13 @@ document.addEventListener("DOMContentLoaded", function() {
         profileBtn.addEventListener('click', function(event) {
             event.stopPropagation();
             setNotificationMenuOpen(false);
-            if(profileMenu.style.display === 'none' || profileMenu.style.display === '') {
-                profileMenu.style.display = 'block';
-            } else {
-                profileMenu.style.display = 'none';
-            }
+            setProfileMenuOpen(profileBtn.getAttribute('aria-expanded') !== 'true');
         });
     }
 
     document.addEventListener('click', (event) => {
         if (profileMenu && profileBtn && !profileMenu.contains(event.target) && !profileBtn.contains(event.target)) {
-            profileMenu.style.display = 'none';
+            setProfileMenuOpen(false);
         }
         if (notifMenu && notifBtn && !notifMenu.contains(event.target) && !notifBtn.contains(event.target)) {
             setNotificationMenuOpen(false);
@@ -88,7 +161,7 @@ document.addEventListener("DOMContentLoaded", function() {
             setItemRead(item);
             updateUnreadCount(result.unread_count);
         }
-        if (followInCurrentTab) window.location.assign(item.href);
+        if (followInCurrentTab && item instanceof HTMLAnchorElement) window.location.assign(item.href);
     };
 
     notifMenu.addEventListener('click', openNotification);
@@ -108,8 +181,9 @@ document.addEventListener("DOMContentLoaded", function() {
     });
 });
 
-const cartIcon = document.querySelector("#cart-shop");
-const cart = document.querySelector(".cart");
+const cartTriggers = document.querySelectorAll("[data-cart-open]");
+const cartBadges = document.querySelectorAll(".cart_count");
+const cart = document.getElementById("cart-drawer");
 const cartClose = document.querySelector("#cart-close");
 const addCartBtn = document.querySelectorAll(".card_btn");
 const cartContent = document.querySelector(".cart_content");
@@ -118,36 +192,53 @@ const btnBuy = document.querySelector(".btn_buy");
 const cartEmpty = document.querySelector(".cart_empty");
 const promoSection = document.getElementById("promo-section");
 let activeCoupon = null;
-let pendingCoupon = null;
-try { pendingCoupon = JSON.parse(localStorage.getItem('activeCoupon')); } catch(e) { localStorage.removeItem('activeCoupon'); }
-
-if (cartIcon && cart) {
-    cartIcon.addEventListener("click", () => {
-        cart.classList.add("showCart");
-    });
-}
-if (cartClose && cart) {
-    cartClose.addEventListener("click", () => {
-        cart.classList.remove("showCart");
-    });
+let currentCartQuote = null;
+let cartQuoteState = 'idle';
+let quoteTimer;
+let quoteRequest;
+try {
+    const savedCoupon = JSON.parse(localStorage.getItem('activeCoupon'));
+    if (promoSection && typeof savedCoupon?.code === 'string') activeCoupon = savedCoupon;
+    if (!promoSection) localStorage.removeItem('activeCoupon');
+} catch {
+    localStorage.removeItem('activeCoupon');
 }
 
-if (cartEmpty && cart) {
-    cartEmpty.addEventListener("click", () => {
-        cart.classList.remove("showCart");
+if (cart && cartClose) {
+    let cartOpener = null;
+
+    function setCartOpen(open) {
+        cart.classList.toggle("showCart", open);
+        cart.inert = !open;
+        cartTriggers.forEach(trigger => trigger.setAttribute("aria-expanded", String(open)));
+        const focusTarget = open ? cartClose : (navMenu?.contains(cartOpener) ? navToggle : cartOpener);
+        focusTarget?.focus({ preventScroll: true });
+    }
+
+    cartTriggers.forEach(trigger => trigger.addEventListener("click", () => {
+        cartOpener = trigger;
+        setCartOpen(true);
+    }));
+    cartClose.addEventListener("click", () => setCartOpen(false));
+    cartEmpty?.addEventListener("click", () => setCartOpen(false));
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && !cart.inert) setCartOpen(false);
     });
 }
 
 let arrayOfCards = [];
-if (localStorage.getItem("cards")) {
-    arrayOfCards = JSON.parse(localStorage.getItem("cards"));
+try {
+    const storedCards = JSON.parse(localStorage.getItem("cards"));
+    if (Array.isArray(storedCards)) arrayOfCards = storedCards.filter(card => card && typeof card === 'object');
+} catch {
+    localStorage.removeItem("cards");
 }
 
-const cartItemsById = new Map(arrayOfCards.map(card => [String(card.id), card]));
+const cartItemsById = new Map(arrayOfCards.map(card => [cartKey(card.id, card.variant_id), card]));
 let stockLimitsChanged = false;
 addCartBtn.forEach((btn) => {
     btn.dataset.addToCartLabel = btn.textContent;
-    const card = cartItemsById.get(btn.getAttribute('data-id'));
+    const card = cartItemsById.get(cartButtonKey(btn));
     const maxStock = parseStockLimit(btn.getAttribute('data-stock'));
     if (card && maxStock !== null && card.maxStock !== maxStock) {
         card.maxStock = maxStock;
@@ -190,20 +281,15 @@ addCartBtn.forEach((btn) => {
         const maxStock = parseStockLimit(btn.getAttribute('data-stock'));
         if (maxStock !== null && maxStock <= 0) return;
 
-        const cardId = btn.getAttribute("data-id");
-        if (btn.classList.contains("done") || cartItemsById.has(cardId)) return;
+        const cardId = btn.dataset.id;
+        const key = cartButtonKey(btn);
+        if (btn.classList.contains("done") || cartItemsById.has(key)) return;
 
         const myCard = event.target.closest(".card") || event.target.closest(".product_details_section");
         const cardImgSrc = myCard.querySelector(".card_image") ? myCard.querySelector(".card_image").src : (myCard.querySelector("#mainProductImage") ? myCard.querySelector("#mainProductImage").src : "");
         const cardTitle = myCard.querySelector(".card_title").textContent;
-        const priceEl = myCard.querySelector(".card_price") || myCard.querySelector("p");
-        let cardPrice = "0";
-        if (priceEl) {
-            const spanEl = priceEl.querySelector("span:first-child");
-            cardPrice = spanEl ? spanEl.textContent : priceEl.textContent;
-        }
-        addCardToArray(cardImgSrc, cardTitle, cardPrice, cardId, maxStock);
-        updateCartButtons(cardId, true);
+        addCardToArray(cardImgSrc, cardTitle, cardId, maxStock, btn.dataset.variantId, btn.dataset.variantLabel);
+        updateCartButtons(key, true);
         if(total && btnBuy && cartEmpty){
             total.style.display = "flex";
             btnBuy.style.display = "block";
@@ -211,9 +297,97 @@ addCartBtn.forEach((btn) => {
             if(promoSection) promoSection.style.display = "block";
         }
     });
-    if (cartItemsById.has(btn.getAttribute("data-id"))) {
+    if (cartItemsById.has(cartButtonKey(btn))) {
         setCartButtonAdded(btn, true);
     }
+});
+
+function cartKey(id, variantId) {
+    return String(id) + ':' + (variantId || '0');
+}
+
+function cartButtonKey(button) {
+    return cartKey(button.dataset.id, button.dataset.variantId);
+}
+
+document.querySelectorAll('[data-variant-picker]').forEach(picker => {
+    const section = picker.closest('.product_details_section');
+    const add = section.querySelector('button.card_btn');
+    const stock = picker.querySelector('[data-variant-stock]');
+    const price = section.querySelector('[data-variant-price]');
+    const original = section.querySelector('[data-variant-original]');
+    const chips = section.querySelectorAll('[data-variant-branch]');
+    const options = picker.querySelectorAll('[data-variant-option]');
+    const variants = JSON.parse(picker.querySelector('script').textContent);
+    const selected = {};
+    const initialPrice = price.textContent;
+    const initialOriginal = original.textContent;
+    const initialOriginalHidden = original.hidden;
+    const money = cents => window.formatMoneyNumber(cents / 100) + ' ' + picker.dataset.currency;
+
+    function renderSelection() {
+        const choices = Object.entries(selected);
+        const matches = (variant, ignore = null) => choices.every(([group, value]) => group === ignore || variant.options[group] === value);
+        const variant = variants.find(row => Object.keys(row.options).length === choices.length && matches(row));
+        options.forEach(option => {
+            const { variantGroup: group, variantOption: value } = option.dataset;
+            const pressed = selected[group] === value;
+            const matching = variants.filter(row => row.options[group] === value && matches(row, group));
+            option.disabled = !pressed && !matching.some(row => row.stock > 0);
+            if (option.tagName === 'BUTTON') option.setAttribute('aria-pressed', String(pressed));
+        });
+        price.textContent = variant ? money(variant.price) : initialPrice;
+        original.textContent = variant?.original != null ? money(variant.original) : initialOriginal;
+        original.hidden = variant ? variant.original == null : initialOriginalHidden;
+        const quantity = variant?.stock ?? 0;
+        const availability = amount => amount > 0 ? picker.dataset.stockLabel.replace(/%[0-9$]*d/, amount) : picker.dataset.out;
+        stock.textContent = variant ? availability(quantity) : picker.dataset.select;
+        stock.classList.toggle('stock-badge-in', quantity > 0);
+        stock.classList.toggle('stock-badge-out', Boolean(variant) && quantity <= 0);
+        chips.forEach(chip => {
+            chip.hidden = !variant;
+            const amount = variant?.branches[chip.dataset.variantBranch] ?? 0;
+            chip.querySelector('span').textContent = availability(amount);
+            chip.classList.toggle('stock-badge-in', amount > 0);
+            chip.classList.toggle('stock-badge-out', amount <= 0);
+        });
+        add.disabled = quantity <= 0;
+        add.dataset.stock = String(quantity);
+        add.classList.remove('done');
+        add.textContent = variant ? (quantity > 0 ? picker.dataset.add : picker.dataset.out) : picker.dataset.select;
+        if (variant) {
+            add.dataset.variantId = variant.id;
+            add.dataset.variantLabel = variant.label;
+            const existing = cartItemsById.get(cartButtonKey(add));
+            if (existing) {
+                existing.maxStock = quantity;
+                addToLocaleStorage(arrayOfCards);
+            }
+        } else {
+            delete add.dataset.variantId;
+            delete add.dataset.variantLabel;
+        }
+        add.dataset.addToCartLabel = picker.dataset.add;
+        setCartButtonAdded(add, cartItemsById.has(cartButtonKey(add)));
+    }
+
+    function select(group, value) {
+        if (!value) {
+            delete selected[group];
+        } else {
+            selected[group] = value;
+        }
+        renderSelection();
+    }
+
+    picker.querySelectorAll('button[data-variant-option]').forEach(button => button.addEventListener('click', () => {
+        const { variantGroup: group, variantOption: value } = button.dataset;
+        select(group, selected[group] === value ? '' : value);
+    }));
+    picker.querySelectorAll('[data-variant-select]').forEach(dropdown => dropdown.addEventListener('change', () => {
+        select(dropdown.dataset.variantSelect, dropdown.value);
+    }));
+    renderSelection();
 });
 
 function parseStockLimit(rawStock) {
@@ -224,27 +398,27 @@ function parseStockLimit(rawStock) {
 function setCartButtonAdded(btn, added) {
     if (btn.disabled) return;
     btn.classList.toggle("done", added);
-    btn.textContent = added ? "تم أضافة" : btn.dataset.addToCartLabel;
+    btn.textContent = added ? cartLabels.cart_added : btn.dataset.addToCartLabel;
 }
 
 function updateCartButtons(cardId, added) {
     addCartBtn.forEach((btn) => {
-        if (btn.getAttribute("data-id") === cardId) setCartButtonAdded(btn, added);
+        if (cartButtonKey(btn) === cardId) setCartButtonAdded(btn, added);
     });
 }
 
-function addCardToArray(cardImgSrc, cardTitle, cardPrice, cardId, maxStock) {
+function addCardToArray(cardImgSrc, cardTitle, cardId, maxStock, variantId, variantLabel) {
     const cardData = {
         id: cardId,
         src: cardImgSrc,
         title: cardTitle,
-        price: cardPrice,
         maxStock,
         number: 1,
         completed: false,
+        ...(variantId ? { variant_id: variantId, variant_label: variantLabel } : {}),
     };
     arrayOfCards.push(cardData);
-    cartItemsById.set(cardId, cardData);
+    cartItemsById.set(cartKey(cardId, variantId), cardData);
     addToCart();
     addToLocaleStorage(arrayOfCards);
 }
@@ -255,27 +429,38 @@ function addToCart() {
     arrayOfCards.forEach((card) => {
         const maxStock = parseStockLimit(card.maxStock);
         const isAtStockLimit = (quantity) => maxStock !== null && quantity >= maxStock;
+        const quantity = positiveProductInteger(card.number, 1);
         const cartBox = document.createElement("div");
         cartBox.className = "cart_box";
-        cartBox.setAttribute("data-id", card.id);
+        cartBox.setAttribute("data-id", cartKey(card.id, card.variant_id));
         cartBox.innerHTML = `
-        <img src="${card.src}" class="cart_img">
+        <img class="cart_img">
         <div class="cart_detail">
-        <p class="cart_product_title">${card.title}</p>
-        <span class="cart_price">${card.price}</span>
+        <p class="cart_product_title"></p>
+        <small class="cart-variant-label" hidden></small>
+        <span class="cart_price"></span>
         <div class="cart_quantity">
-            <button id="increment" aria-disabled="${isAtStockLimit(card.number || 1)}">+</button>
-            <span class="number">${card.number || 1}</span>
-            <button id="decrement" style="color: ${card.number > 1 ? '#333' : '#999'}">-</button>
+            <button id="increment">+</button>
+            <span class="number"></span>
+            <button id="decrement">-</button>
         </div>
         <i class="fa-solid fa-trash cart_remove"></i>
         </div>
     `;
+        cartBox.querySelector(".cart_price").textContent = "—";
         cartContent.appendChild(cartBox);
         const cartQuantity = cartBox.querySelector(".cart_quantity");
         const numberElement = cartBox.querySelector(".number");
         const incrementBtn = cartBox.querySelector("#increment");
         const decrementBtn = cartBox.querySelector("#decrement");
+        cartBox.querySelector(".cart_img").src = safeProductImageUrl(card.src);
+        cartBox.querySelector(".cart_product_title").textContent = String(card.title ?? '');
+        const variantLabel = cartBox.querySelector('.cart-variant-label');
+        variantLabel.hidden = !card.variant_label;
+        variantLabel.textContent = card.variant_label ?? '';
+        numberElement.textContent = quantity;
+        incrementBtn.setAttribute('aria-disabled', String(isAtStockLimit(quantity)));
+        decrementBtn.style.color = quantity > 1 ? "#333" : "#999";
         cartQuantity.addEventListener("click", (e) => {
             let quantity = Number(numberElement.textContent);
             
@@ -309,27 +494,32 @@ function addToLocaleStorage(arrayOfCards) {
 }
 
 function deleteCardWith(cardId) {
-    arrayOfCards = arrayOfCards.filter((card) => card.id != cardId);
+    arrayOfCards = arrayOfCards.filter(card => cartKey(card.id, card.variant_id) !== cardId);
     cartItemsById.delete(cardId);
     addToLocaleStorage(arrayOfCards);
 }
 
-async function validateCoupon(code) {
-    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-    const response = await fetch('/api/validate-coupon', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-TOKEN': csrfToken
-        },
-        body: JSON.stringify({ code, cart_ids: arrayOfCards.map(card => parseInt(card.id)) })
-    });
-    if (!response.ok) throw new Error('HTTP Error: ' + response.status);
-    return response.json();
+function cartItemsForQuote() {
+    return arrayOfCards.map(item => ({
+        id: item.id ?? item.productId ?? item.product_id ?? item.Id ?? item.ID,
+        quantity: item.number ?? item.quantity ?? item.qty ?? 1,
+        ...(item.variant_id ? { variant_id: item.variant_id } : {})
+    }));
+}
+
+function cartPaymentMethod() {
+    return document.querySelector('input[name="payment_method"]:checked')?.value || 'cod';
+}
+
+function cartBranchId() {
+    return document.getElementById('checkout-branch')?.value || null;
+}
+
+function cartShippingZoneId() {
+    return document.getElementById('checkout-shipping-zone')?.value || null;
 }
 
 function setActiveCoupon(coupon) {
-    pendingCoupon = null;
     activeCoupon = coupon;
     if (coupon) {
         localStorage.setItem('activeCoupon', JSON.stringify(coupon));
@@ -338,231 +528,130 @@ function setActiveCoupon(coupon) {
     }
 }
 
-async function revalidateActiveCoupon() {
-    if (arrayOfCards.length === 0) {
-        updateTotalPrice();
-        return;
+function showCartMessage(text, success = false) {
+    const message = document.getElementById('promo_message');
+    if (message) {
+        message.textContent = text;
+        message.style.color = success ? '#10b981' : '#ef4444';
     }
-
-    const coupon = pendingCoupon;
-    if (!coupon?.code) return;
-
-    let data;
-    try {
-        data = await validateCoupon(coupon.code);
-    } catch {
-        return;
-    }
-
-    if (pendingCoupon !== coupon) return;
-    if (data.success === true) {
-        setActiveCoupon(data.coupon);
-    } else if (data.success === false) {
-        setActiveCoupon(null);
-        const message = document.getElementById('promo_message');
-        if (message) message.textContent = '';
-    } else {
-        return;
-    }
-    updateTotalPrice();
 }
 
-document.addEventListener('DOMContentLoaded', revalidateActiveCoupon);
+function renderCartQuote(quote) {
+    currentCartQuote = quote;
+    const lines = new Map(quote?.items.map(item => [cartKey(item.id, item.variant_id), item]) ?? []);
+    const currency = quote?.currency ?? storeCurrency;
+    cartContent?.querySelectorAll('.cart_box').forEach(box => {
+        const item = lines.get(box.dataset.id);
+        if (item?.variant_id) {
+            const locale = document.documentElement.lang === 'ar' ? 'ar' : 'en';
+            const label = box.querySelector('.cart-variant-label');
+            label.hidden = false;
+            label.textContent = item['variant_label_' + locale];
+        }
+        box.querySelector('.cart_price').textContent = item ? window.formatMoneyNumber(item.line_total) + ' ' + currency : '—';
+    });
+    const value = quote ? window.formatMoneyNumber(quote.total) + ' ' + currency : '—';
+    const totalDisplay = document.querySelector('.total_price');
+    if (totalDisplay) {
+        totalDisplay.textContent = value;
+        if (Number(quote?.discount) > 0) {
+            const discountLabel = document.createElement('span');
+            discountLabel.className = 'cart-discount-saved';
+            discountLabel.textContent = cartLabels.cart_discount_saved.replace(':amount', window.formatMoneyNumber(quote.discount) + ' ' + currency);
+            totalDisplay.append(discountLabel);
+        }
+    }
+    if (quote) {
+        localStorage.setItem('total_Price', value);
+    } else {
+        localStorage.removeItem('total_Price');
+    }
+    window.dispatchEvent(new CustomEvent('cartTotalsUpdated', { detail: quote }));
+}
+
+function setCartQuoteState(state) {
+    cartQuoteState = state;
+    window.dispatchEvent(new Event('cartQuoteStateChanged'));
+}
 
 function updateTotalPrice() {
-    if (arrayOfCards.length === 0) {
+    clearTimeout(quoteTimer);
+    quoteRequest?.abort();
+    const hasItems = arrayOfCards.length > 0;
+    setCartQuoteState(hasItems ? 'loading' : 'idle');
+    renderCartQuote(null);
+    if (!hasItems) {
         setActiveCoupon(null);
-        localStorage.removeItem('total_Price');
-        const message = document.getElementById('promo_message');
-        if (message) message.textContent = '';
+        showCartMessage('');
+        return;
     }
+    quoteTimer = setTimeout(() => requestCartQuote(), 160);
+}
 
-    const totalPriceElement = document.querySelector(".total_price");
-    let subtotal = 0;
-    let specificProductSubtotal = 0;
-
-    arrayOfCards.forEach((card) => {
-        const cleanPrice = String(card.price).replace(/,/g, '').replace(/[^\d.]/g, '');
-        const price = parseFloat(cleanPrice) || 0;
-        const quantity = parseInt(card.number || 1);
-        const itemId = parseInt(card.id) || 0;
-        const itemTotal = price * quantity;
-        
-        subtotal += itemTotal;
-        
-        const tType = activeCoupon ? (activeCoupon.target_type || activeCoupon.target) : null;
-        const targetId = activeCoupon ? parseInt(activeCoupon.target_product_id || activeCoupon.product_id) : 0;
-
-        if (activeCoupon && tType === 'specific_product' && targetId === itemId) {
-            specificProductSubtotal += itemTotal;
+async function requestCartQuote(code = activeCoupon?.code ?? '', showSuccess = false) {
+    clearTimeout(quoteTimer);
+    quoteRequest?.abort();
+    if (arrayOfCards.length === 0) {
+        setCartQuoteState('idle');
+        showCartMessage(cartLabels.cart_empty_alert);
+        return;
+    }
+    const request = new AbortController();
+    quoteRequest = request;
+    setCartQuoteState('loading');
+    renderCartQuote(null);
+    try {
+        const response = await fetch(promoSection ? '/api/validate-coupon' : '/api/cart-quote', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]')?.content || ''
+            },
+            body: JSON.stringify({ code, items: cartItemsForQuote(), payment_method: cartPaymentMethod(), branch_id: cartBranchId(), shipping_zone_id: cartShippingZoneId() }),
+            signal: request.signal
+        });
+        const result = await response.json();
+        if (request !== quoteRequest || request.signal.aborted) return;
+        const quote = result.quote ?? null;
+        if (quote) setActiveCoupon(result.coupon);
+        renderCartQuote(quote);
+        setCartQuoteState(quote ? 'ready' : 'failed');
+        const branchStatus = document.getElementById('checkout-branch-status');
+        const zoneStatus = document.getElementById('checkout-shipping-zone-status');
+        if (zoneStatus) zoneStatus.textContent = result.reason === 'shipping_zone_invalid' ? result.message : '';
+        if (branchStatus) branchStatus.textContent = ['branch_invalid', 'checkout_branch_stock_unavailable'].includes(result.reason) ? result.message : '';
+        if (!result.success || showSuccess || !code) {
+            showCartMessage(result.message || (result.success ? '' : cartLabels.checkout_unavailable), result.success);
         }
-    });
-
-    let discountTotal = 0;
-    if (activeCoupon) {
-        const tType = activeCoupon.target_type || activeCoupon.target;
-        const dType = activeCoupon.discount_type || activeCoupon.type;
-        const dValue = parseFloat(activeCoupon.discount_value || activeCoupon.value || 0);
-
-        if (tType === 'all') {
-            if (dType === 'percentage') {
-                discountTotal = subtotal * (dValue / 100);
-            } else {
-                discountTotal = dValue; 
-            }
-        } else if (tType === 'specific_product' && specificProductSubtotal > 0) {
-            if (dType === 'percentage') {
-                discountTotal = specificProductSubtotal * (dValue / 100);
-            } else {
-                discountTotal = dValue; 
-            }
-            if (discountTotal > specificProductSubtotal) discountTotal = specificProductSubtotal;
-        } else if (tType === 'specific_product' && specificProductSubtotal === 0) {
-            setActiveCoupon(null);
-            const msgEl = document.getElementById('promo_message');
-            if (msgEl) {
-                msgEl.textContent = 'المنتج المشمول بالخصم غير موجود بالسلة.';
-                msgEl.style.color = '#ef4444';
-            }
+    } catch {
+        if (request === quoteRequest && !request.signal.aborted) {
+            setCartQuoteState('failed');
+            showCartMessage(cartLabels.promo_connection_error);
         }
     }
-
-    if (isNaN(subtotal)) subtotal = 0;
-    let finalTotal = subtotal - discountTotal;
-    if (finalTotal < 0) finalTotal = 0;
-
-    let html = `${finalTotal.toFixed(2)} ج.م`;
-    if (discountTotal > 0) {
-        html += `<br><span style="color:#10b981; font-size:14px; font-weight:bold;">(تم خصم ${discountTotal.toFixed(2)} ج.م)</span>`;
-    }
-    if (totalPriceElement) totalPriceElement.innerHTML = html;
-    if (arrayOfCards.length > 0) {
-        localStorage.setItem("total_Price", `${finalTotal.toFixed(2)} ج.م`);
-    }
-    window.dispatchEvent(new CustomEvent('cartTotalsUpdated', {
-        detail: { subtotal, finalTotal, discountTotal, couponCode: activeCoupon?.code }
-    }));
 }
 
 function updateCartCount(arrayOfCards) {
-    const cartCountElement = document.querySelector(".cart_count");
-    if(!cartCountElement) return;
-    if (arrayOfCards.length > 0) {
-        cartCountElement.style.visibility = "visible";
-        cartCountElement.textContent = arrayOfCards.length;
-    } else {
-        cartCountElement.style.visibility = "hidden";
-        cartCountElement.textContent = arrayOfCards.length;
-    }
-}
-
-const allFilterCards = document.querySelectorAll(".card");
-const allFilterBtns = document.querySelectorAll(".filter_btn");
-allFilterBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-        showFilterContent(btn);
-    });
-});
-
-function showFilterContent(btn) {
-    allFilterCards.forEach((card) => {
-        if (card.classList.contains(btn.id)) {
-            removeActiveBtn();
-            btn.classList.add("active_btn");
-            card.style.display = "block";
-        } else {
-            card.style.display = "none";
-        }
+    cartBadges.forEach(badge => {
+        badge.textContent = arrayOfCards.length;
+        badge.toggleAttribute("data-empty", arrayOfCards.length === 0);
     });
 }
 
-function removeActiveBtn() {
-    allFilterBtns.forEach((btn) => {
-        btn.classList.remove("active_btn");
-    });
-}
-// منع تكرار الإرسال لأي فورم في المنصة (رسائل، تقييم، تسجيل)
-document.addEventListener('submit', function (e) {
-    if (e.target && e.target.tagName === 'FORM') {
-        const submitBtn = e.target.querySelector('button[type="submit"], input[type="submit"], .btn-submit, .send_btn');
-        
-        if (submitBtn) {
-            // تعطيل الزر برمجياً بعد جزء من الثانية لضمان نجاح الإرسال
-            setTimeout(() => {
-                submitBtn.disabled = true;
-                submitBtn.style.cursor = 'not-allowed';
-                submitBtn.style.opacity = '0.7';
-                
-                if (submitBtn.tagName === 'INPUT') {
-                    submitBtn.value = 'جاري الإرسال...';
-                } else {
-                    submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري الإرسال...';
-                }
-            }, 0);
-        }
-    }
-});
-// تفعيل قائمة الموبايل (Hamburger Menu)
-const navMenu = document.getElementById('nav-menu');
-const navToggle = document.getElementById('nav-toggle');
-const navClose = document.getElementById('menu-close');
-
-if (navToggle && navMenu) {
-    navToggle.addEventListener('click', () => {
-        navMenu.classList.add('show_menu');
-    });
-}
-
-if (navClose && navMenu) {
-    navClose.addEventListener('click', () => {
-        navMenu.classList.remove('show_menu');
-    });
-}
-
-// إغلاق القائمة تلقائياً عند الضغط على أي رابط بداخلها
-const navLinks = document.querySelectorAll('.nav_link');
-navLinks.forEach(link => {
-    link.addEventListener('click', () => {
-        if (typeof navMenu !== 'undefined' && navMenu && navMenu.classList.contains('show_menu')) {
-            navMenu.classList.remove('show_menu');
-        }
-    });
-});
-
-
-
-document.addEventListener('click', async (e) => {
-    if(e.target.id === 'apply_promo_btn') {
-        e.preventDefault();
-        const codeInput = document.getElementById('promo_code_input');
+const promoButton = document.getElementById('apply_promo_btn');
+if (promoButton) {
+    const codeInput = document.getElementById('promo_code_input');
+    promoButton.addEventListener('click', async () => {
         const code = codeInput.value.trim();
-        const msgEl = document.getElementById('promo_message');
-
-        if(!code) {
-            msgEl.textContent = 'أدخل الكود أولاً';
-            msgEl.style.color = '#ef4444';
+        if (!code) {
+            showCartMessage(cartLabels.promo_enter_code);
             return;
         }
-
-        e.target.textContent = '...';
-
+        promoButton.disabled = true;
         try {
-            const data = await validateCoupon(code);
-
-            if(data.success) {
-                setActiveCoupon(data.coupon);
-                msgEl.textContent = data.message;
-                msgEl.style.color = '#10b981';
-            } else {
-                setActiveCoupon(null);
-                msgEl.textContent = data.message;
-                msgEl.style.color = '#ef4444';
-            }
-            updateTotalPrice();
-        } catch (err) {
-            msgEl.textContent = 'حدث خطأ في الشبكة.';
-            msgEl.style.color = '#ef4444';
+            await requestCartQuote(code, true);
+        } finally {
+            promoButton.disabled = false;
         }
-        e.target.textContent = 'تطبيق';
-    }
-});
+    });
+}

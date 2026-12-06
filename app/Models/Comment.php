@@ -1,8 +1,21 @@
 <?php
 class Comment {
     private PDO $db;
+    private static bool $schemaReady = false;
     public function __construct() {
         $this->db = Database::getInstance()->getConnection();
+        self::ensureSchema($this->db);
+    }
+
+    public static function ensureSchema(PDO $db): void {
+        if (self::$schemaReady) {
+            return;
+        }
+        Schema::columns($db, 'product_comments', ['user_id' => 'INT DEFAULT NULL']);
+        if (!$db->query("SHOW INDEX FROM product_comments WHERE Key_name = 'idx_product_comments_user'")->fetchColumn()) {
+            Schema::add($db, 'ALTER TABLE product_comments ADD INDEX idx_product_comments_user (user_id)', 1061);
+        }
+        self::$schemaReady = true;
     }
    public function countAll(): int {
         return (int)$this->db->query("SELECT COUNT(c.id) FROM product_comments c JOIN products p ON c.product_id = p.id")->fetchColumn();
@@ -24,7 +37,7 @@ class Comment {
                    e.email as customer_email
             FROM product_comments c
             JOIN products p ON c.product_id = p.id
-            LEFT JOIN elogin e ON c.customer_name = e.name
+            LEFT JOIN elogin e ON c.user_id = e.id
             ORDER BY c.created_at DESC
         ");
         return $stmt->fetchAll();
@@ -42,9 +55,9 @@ class Comment {
         $stmt->execute([$productId]);
         return $stmt->fetchAll();
     }
-    public function createComment(int $productId, string $customerName, string $commentText, string $adminReply = '', int $userRating = 5): bool {
-        $stmt = $this->db->prepare("INSERT INTO product_comments (product_id, customer_name, comment_text, admin_reply, user_rating) VALUES (?, ?, ?, ?, ?)");
-        return $stmt->execute([$productId, $customerName, $commentText, $adminReply, $userRating]);
+    public function createComment(int $productId, string $customerName, string $commentText, string $adminReply = '', int $userRating = 5, ?int $userId = null): bool {
+        $stmt = $this->db->prepare("INSERT INTO product_comments (product_id, user_id, customer_name, comment_text, admin_reply, user_rating) VALUES (?, ?, ?, ?, ?, ?)");
+        return $stmt->execute([$productId, $userId, $customerName, $commentText, $adminReply, $userRating]);
     }
 
     public function updateProductAverageRating(int $productId): void {

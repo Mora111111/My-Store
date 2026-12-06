@@ -14,7 +14,22 @@ class Language {
     }
 
     public static function get(string $key): string {
-        return self::$translations[$key] ?? $key;
+        $translation = self::$translations[$key] ?? $key;
+        $currentLang = $_SESSION['lang'] ?? 'ar';
+
+        if ($key === 'currency_egp' || $key === 'price_display') {
+            return Setting::getCurrency($currentLang);
+        }
+
+        if (isset(self::$translations[$key]) && str_contains($translation, ':store')) {
+            return str_replace(':store', Setting::getStoreName($currentLang), $translation);
+        }
+
+        if (isset(self::$translations[$key]) && str_contains($translation, ':currency')) {
+            return str_replace(':currency', htmlspecialchars(Setting::getCurrency($currentLang), ENT_QUOTES, 'UTF-8'), $translation);
+        }
+
+        return $translation;
     }
 }
 

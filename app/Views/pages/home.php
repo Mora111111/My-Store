@@ -11,17 +11,18 @@ $activeCoupons =$globalCouponModel->getActiveStrikethroughCoupons();
       <section class="home">
 <div class="home_box home_box_mobile">
           <h1 class="home_title">
-            <?= lang('title_home_main') ?><br />
-            <?= lang('subtitle_home_main') ?>
+            <?= htmlspecialchars(Setting::getHeroText('store', 'title'), ENT_QUOTES, 'UTF-8') ?><br />
+            <?= htmlspecialchars(Setting::getHeroText('store', 'subtitle'), ENT_QUOTES, 'UTF-8') ?>
           </h1>
           <p class="home_description">
-            <?= lang('desc_home_experience') ?><br />
-            <?= lang('btn_home_start') ?>
+            <?= htmlspecialchars(Setting::getHeroText('store', 'description'), ENT_QUOTES, 'UTF-8') ?><br />
+            <?= htmlspecialchars(Setting::getHeroText('store', 'tagline'), ENT_QUOTES, 'UTF-8') ?>
           </p>
           <a href="/products" class="home_btn">→ <?= lang('btn_shop_now') ?></a>
         </div>
         <div class="home_box">
           <?php $currentLang = $_SESSION['lang'] ?? 'ar'; ?>
+          <?php if ($customBranding && $sliderProducts): ?>
           <style>
             .dynamic-hero-slider {
               position: relative;
@@ -295,11 +296,9 @@ $activeCoupons =$globalCouponModel->getActiveStrikethroughCoupons();
               }
             }
           </style>
-          <?php $sliderItems = $sliderProducts ?? $featuredProducts ?? []; ?>
-          <?php if (!empty($sliderItems)): ?>
           <div class="dynamic-hero-slider" data-autoplay="5000">
             <div class="slider-stage">
-              <?php foreach (array_values($sliderItems) as $i => $p): ?>
+              <?php foreach (array_values($sliderProducts) as $i => $p): ?>
               <?php
                 $slideDiscount = false;
                 $slidePct = 0;
@@ -310,10 +309,10 @@ $activeCoupons =$globalCouponModel->getActiveStrikethroughCoupons();
                         $slideDiscount = true;
                         if (($c['discount_type'] ?? '') === 'percentage') {
                             $slideFinal = $slideFinal - ($slideFinal * ($c['discount_value'] / 100));
-                            $slidePct = round($c['discount_value']);
+                            $slidePct = $c['discount_value'];
                         } else {
                             $slideFinal = $slideFinal - $c['discount_value'];
-                            $slidePct = ($slideFinal > 0) ? round((($c['discount_value'] / ($slideFinal + $c['discount_value'])) * 100)) : 0;
+                            $slidePct = ($slideFinal > 0) ? ($c['discount_value'] / ($slideFinal + $c['discount_value'])) * 100 : 0;
                         }
                         $slideFinal = max(0, $slideFinal);
                         break;
@@ -323,21 +322,21 @@ $activeCoupons =$globalCouponModel->getActiveStrikethroughCoupons();
                     $slideDiscount = true;
                     $slideOld = floatval($p['old_price']);
                     $slideFinal = floatval($p['price']);
-                    $slidePct = ($slideOld > 0) ? round(((($slideOld - $slideFinal) / $slideOld) * 100)) : 0;
+                    $slidePct = ($slideOld > 0) ? (($slideOld - $slideFinal) / $slideOld) * 100 : 0;
                 }
               ?>
               <a href="/product?id=<?= $p['id'] ?>" class="slider-item<?= $i === 0 ? ' active' : '' ?>">
-                <img src="<?= Product::getImageUrl($p['image_url']) ?>" alt="<?= htmlspecialchars(langField($p, 'title')) ?>" loading="<?= $i === 0 ? 'eager' : 'lazy' ?>" decoding="async" />
+                <img src="<?= htmlspecialchars(Product::getImageUrl($p['image_url']), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" alt="<?= htmlspecialchars(langField($p, 'title')) ?>" loading="<?= $i === 0 ? 'eager' : 'lazy' ?>" decoding="async" />
                 <?php if ($slideDiscount && $slidePct > 0): ?>
-                <span class="slider-badge"><i class="fa-solid fa-tag"></i> <?= lang('discount_text') ?> <?= $slidePct ?>%</span>
+                <span class="slider-badge"><i class="fa-solid fa-tag"></i> <?= lang('discount_text') ?> <?= Money::formatNumber($slidePct) ?>%</span>
                 <?php endif; ?>
                 <span class="slider-caption">
                   <span class="slider-meta">
                     <strong><?= htmlspecialchars(langField($p, 'title')) ?></strong>
                     <span class="slider-price">
-                      <?= number_format($slideFinal, 2) ?> <?= lang('currency_egp') ?>
+                      <?= Money::formatNumber($slideFinal) ?> <?= htmlspecialchars(lang('currency_egp'), ENT_QUOTES, 'UTF-8') ?>
                       <?php if ($slideDiscount && $slideOld > 0): ?>
-                      <del><?= number_format($slideOld, 2) ?> <?= lang('currency_egp') ?></del>
+                      <del><?= Money::formatNumber($slideOld) ?> <?= htmlspecialchars(lang('currency_egp'), ENT_QUOTES, 'UTF-8') ?></del>
                       <?php endif; ?>
                     </span>
                   </span>
@@ -346,9 +345,9 @@ $activeCoupons =$globalCouponModel->getActiveStrikethroughCoupons();
               </a>
               <?php endforeach; ?>
             </div>
-            <span class="slider-counter">1 / <?= count($sliderItems) ?></span>
-            <button type="button" class="slider-nav-btn prev" aria-label="previous"><i class="fa-solid fa-chevron-right"></i></button>
-            <button type="button" class="slider-nav-btn next" aria-label="next"><i class="fa-solid fa-chevron-left"></i></button>
+            <span class="slider-counter">1 / <?= count($sliderProducts) ?></span>
+            <button type="button" class="slider-nav-btn prev" aria-label="<?= htmlspecialchars(lang('slider_previous_slide')) ?>"><i class="fa-solid fa-chevron-right"></i></button>
+            <button type="button" class="slider-nav-btn next" aria-label="<?= htmlspecialchars(lang('slider_next_slide')) ?>"><i class="fa-solid fa-chevron-left"></i></button>
             <span class="slider-progress"></span>
           </div>
           <script>
@@ -501,23 +500,28 @@ $activeCoupons =$globalCouponModel->getActiveStrikethroughCoupons();
           <?php endif; ?>
         </div>
       </section>
-      <section class="categories container">
-        <div class="category_item">
-          <img src="/images/category-1.jpg" alt="" class="category_img" />
-        </div>
-        <div class="category_item">
-          <img src="/images/category-2.jpg" alt="" class="category_img" />
-        </div>
-        <div class="category_item">
-          <img src="/images/category-3.jpg" alt="" class="category_img" />
-        </div>
-      </section>
+      <?php $promoBanner = Setting::getPromoBanner($navigationCategories); ?>
+      <?php if ($promoBanner !== null): ?>
+        <section class="store-promo container" aria-labelledby="store-promo-title">
+          <div class="store-promo-panel">
+            <div class="store-promo-copy">
+              <p class="store-promo-badge"><?= htmlspecialchars($promoBanner['badge'], ENT_QUOTES, 'UTF-8') ?></p>
+              <h2 id="store-promo-title"><?= htmlspecialchars($promoBanner['title'], ENT_QUOTES, 'UTF-8') ?></h2>
+              <p><?= htmlspecialchars($promoBanner['text'], ENT_QUOTES, 'UTF-8') ?></p>
+            </div>
+            <a class="store-promo-cta" href="<?= htmlspecialchars($promoBanner['href'], ENT_QUOTES, 'UTF-8') ?>">
+              <?= htmlspecialchars($promoBanner['cta'], ENT_QUOTES, 'UTF-8') ?>
+              <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+            </a>
+          </div>
+        </section>
+      <?php endif; ?>
 <section class="featured_products container" id="features">
 <h2 class="main_title"><?= lang('featured_products') ?></h2>
         <div class="cards grid_content">
           <?php foreach ($featuredProducts as $row):
              $stockQty = max(0, (int)($row['quantity'] ?? 0));
-             // Dynamic Strikethrough Logic
+              $variantPricing = isset($variants[$row['id']]) ? ProductVariant::cardPricing($row, $variants[$row['id']], $activeCoupons) : null;
              $final_price = $row['price'];$has_coupon_discount = false;
               $discount_pct_badge = 0;
               
@@ -525,55 +529,56 @@ $activeCoupons =$globalCouponModel->getActiveStrikethroughCoupons();
                   if($c['target_type'] === 'all' || ($c['target_type'] === 'specific_product' &&$c['target_product_id'] == $row['id'])) {$has_coupon_discount = true;
                       if($c['discount_type'] === 'percentage') {
                           $discount_amount = ($row['price'] * ($c['discount_value'] / 100));$final_price = $row['price'] -$discount_amount;
-                          $discount_pct_badge = round($c['discount_value']);
+                          $discount_pct_badge = $c['discount_value'];
                       } else {
-                          $final_price =$row['price'] - $c['discount_value'];$discount_pct_badge = round(($c['discount_value'] /$row['price']) * 100);
+                          $final_price =$row['price'] - $c['discount_value'];$discount_pct_badge = ($c['discount_value'] /$row['price']) * 100;
                       }
                       $final_price = max(0,$final_price);
-                      break; // Apply the highest value coupon available
+                      break;
                   }
               }
               
-              // Fallback to manual old_price if no coupon is active
               if(!$has_coupon_discount && !empty($row['old_price']) &&$row['old_price'] > $row['price']) {$has_coupon_discount = true;
                   $final_price =$row['price'];
-                  $row['price'] =$row['old_price']; // Swap for display
-                  $discount_pct_badge = round((($row['price'] - $final_price) /$row['price']) * 100);
+                  $row['price'] =$row['old_price'];
+                  $discount_pct_badge = (($row['price'] - $final_price) /$row['price']) * 100;
               }
-               $rating = isset($row['rating']) ? (float)$row['rating'] : 5;
-               $stars_html = '';
-               for ($i = 1; $i <= 5; $i++) {
-                   if ($rating >= $i) $stars_html .= '<i class="fa-solid fa-star"></i>';
-                   elseif ($rating >= $i - 0.5) $stars_html .= '<i class="fa-regular fa-star-half-stroke fa-flip-horizontal"></i>';
-                   else $stars_html .= '<i class="fa-regular fa-star"></i>';
-               }
-               $price_parts = explode('.', number_format($row['price'], 2, '.', ''));
+              if ($variantPricing) {
+                  $final_price = $variantPricing['effective_price'] / 100;
+                  $row['price'] = ($variantPricing['original_price'] ?? 0) / 100;
+                  $has_coupon_discount = $variantPricing['original_price'] !== null;
+                  $discount_pct_badge = $variantPricing['discount_percentage'];
+              }
             ?>
             <div class="card" style="position: relative;">
               <?php if($has_coupon_discount): ?>
               <div style="position: absolute; top: 15px; right: 15px; background: #ef4444; color: #fff; padding: 5px 10px; border-radius: 8px; font-weight: bold; font-size: 13px; z-index: 10; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
-                  <?= lang('discount_text') ?> <?php echo $discount_pct_badge; ?>%
+                  <?= lang('discount_text') ?> <?php echo Money::formatNumber($discount_pct_badge); ?>%
               </div>
               <?php endif; ?>
               <div class="box_img">
-                <img src="<?= Product::getImageUrl($row['image_url']) ?>" alt="" class="card_image" />
+                <img src="<?= htmlspecialchars(Product::getImageUrl($row['image_url']), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" alt="" class="card_image" />
               </div>
               <div class="card_details">
                 <div class="card_title_wrapper" style="margin-bottom:10px;">
                   <a href="/product?id=<?php echo $row['id']; ?>" class="card_title" style="display:block; color:#555; font-weight:normal; font-size:14px; margin:0; position:relative; z-index:2;"><?php echo htmlspecialchars(langField($row, 'title')); ?></a>
                 </div>
-                <div style="margin-bottom: 10px;">
-                    <div class="rating"><?php echo $stars_html; ?></div>
-                </div>
+                <?php if ($reviewsEnabled): ?>
+                  <div class="rating" style="margin-bottom: 10px;"><?= Product::ratingStars((float)($row['rating'] ?? 5)) ?></div>
+                <?php endif; ?>
                 <p class="card_price" style="display: inline-flex; align-items: center; gap: 8px;">
-                    <span style="font-weight: 700; color: #0f172a;"><?php echo number_format($final_price, 2); ?> <?= lang('currency_egp') ?></span>
+                    <span style="font-weight: 700; color: #0f172a;"><?= !empty($variantPricing['variant_range']) ? htmlspecialchars(lang('variant_from')) . ' ' : '' ?><?php echo Money::formatNumber($final_price); ?> <?= htmlspecialchars(lang('currency_egp'), ENT_QUOTES, 'UTF-8') ?></span>
                     <?php if($has_coupon_discount): ?>
-                        <del style="color: #ef4444; font-size: 0.85em; font-weight: normal;">><?php echo htmlspecialchars($row['price']); ?> <?= lang('currency_egp') ?></del>
+                        <del style="color: #ef4444; font-size: 0.85em; font-weight: normal;"><?= Money::formatNumber($row['price']) ?> <?= htmlspecialchars(lang('currency_egp'), ENT_QUOTES, 'UTF-8') ?></del>
                     <?php endif; ?>
                 </p>
                <?php require APP_DIR . '/Views/partials/stock_badge.php'; ?>
                <div style="display: flex; justify-content: center; align-items: center; gap: 15px; width: 100%; margin-top: 15px;">
+                   <?php if ($variantPricing): ?>
+                     <a class="variant-card-link" href="/product?id=<?= (int)$row['id'] ?>"><?= lang('variant_select') ?></a>
+                   <?php else: ?>
                    <button class="card_btn" data-id="<?php echo $row['id']; ?>" data-stock="<?= $stockQty ?>" <?= $stockQty <= 0 ? 'disabled' : '' ?> style="flex: 1; margin: 0; padding: 10px 15px;"><?= lang($stockQty <= 0 ? 'stock_out_of_stock' : 'add_to_cart') ?></button>
+                   <?php endif; ?>
                    <?php 
                    $favoriteIds = [];
                   if (Session::isLoggedIn()) {
@@ -596,7 +601,7 @@ $activeCoupons =$globalCouponModel->getActiveStrikethroughCoupons();
         <div class="cards grid_content">
           <?php foreach ($latestProducts as $row):
              $stockQty = max(0, (int)($row['quantity'] ?? 0));
-             // Dynamic Strikethrough Logic
+              $variantPricing = isset($variants[$row['id']]) ? ProductVariant::cardPricing($row, $variants[$row['id']], $activeCoupons) : null;
              $final_price = $row['price'];$has_coupon_discount = false;
               $discount_pct_badge = 0;
               
@@ -604,55 +609,56 @@ $activeCoupons =$globalCouponModel->getActiveStrikethroughCoupons();
                   if($c['target_type'] === 'all' || ($c['target_type'] === 'specific_product' &&$c['target_product_id'] == $row['id'])) {$has_coupon_discount = true;
                       if($c['discount_type'] === 'percentage') {
                           $discount_amount = ($row['price'] * ($c['discount_value'] / 100));$final_price = $row['price'] -$discount_amount;
-                          $discount_pct_badge = round($c['discount_value']);
+                          $discount_pct_badge = $c['discount_value'];
                       } else {
-                          $final_price =$row['price'] - $c['discount_value'];$discount_pct_badge = round(($c['discount_value'] /$row['price']) * 100);
+                          $final_price =$row['price'] - $c['discount_value'];$discount_pct_badge = ($c['discount_value'] /$row['price']) * 100;
                       }
                       $final_price = max(0,$final_price);
-                      break; // Apply the highest value coupon available
+                      break;
                   }
               }
               
-              // Fallback to manual old_price if no coupon is active
               if(!$has_coupon_discount && !empty($row['old_price']) &&$row['old_price'] > $row['price']) {$has_coupon_discount = true;
                   $final_price =$row['price'];
-                  $row['price'] =$row['old_price']; // Swap for display
-                  $discount_pct_badge = round((($row['price'] - $final_price) /$row['price']) * 100);
+                  $row['price'] =$row['old_price'];
+                  $discount_pct_badge = (($row['price'] - $final_price) /$row['price']) * 100;
               }
-               $rating = isset($row['rating']) ? (float)$row['rating'] : 5;
-               $stars_html = '';
-               for ($i = 1; $i <= 5; $i++) {
-                   if ($rating >= $i) $stars_html .= '<i class="fa-solid fa-star"></i>';
-                   elseif ($rating >= $i - 0.5) $stars_html .= '<i class="fa-regular fa-star-half-stroke fa-flip-horizontal"></i>';
-                   else $stars_html .= '<i class="fa-regular fa-star"></i>';
-               }
-               $price_parts = explode('.', number_format($row['price'], 2, '.', ''));
+              if ($variantPricing) {
+                  $final_price = $variantPricing['effective_price'] / 100;
+                  $row['price'] = ($variantPricing['original_price'] ?? 0) / 100;
+                  $has_coupon_discount = $variantPricing['original_price'] !== null;
+                  $discount_pct_badge = $variantPricing['discount_percentage'];
+              }
             ?>
             <div class="card" style="position: relative;">
               <?php if($has_coupon_discount): ?>
               <div style="position: absolute; top: 15px; right: 15px; background: #ef4444; color: #fff; padding: 5px 10px; border-radius: 8px; font-weight: bold; font-size: 13px; z-index: 10; box-shadow: 0 4px 666 rgba(0,0,0,0.1);">
-                  <?= lang('discount_text') ?> <?php echo $discount_pct_badge; ?>%
+                  <?= lang('discount_text') ?> <?php echo Money::formatNumber($discount_pct_badge); ?>%
               </div>
               <?php endif; ?>
               <div class="box_img">
-                <img src="<?= Product::getImageUrl($row['image_url']) ?>" alt="" class="card_image" />
+                <img src="<?= htmlspecialchars(Product::getImageUrl($row['image_url']), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" alt="" class="card_image" />
               </div>
               <div class="card_details">
                 <div class="card_title_wrapper" style="margin-bottom:10px;">
                   <a href="/product?id=<?php echo $row['id']; ?>" class="card_title" style="display:block; color:#555; font-weight:normal; font-size:14px; margin:0; position:relative; z-index:2;"><?php echo htmlspecialchars(langField($row, 'title')); ?></a>
                 </div>
-                <div style="margin-bottom: 10px;">
-                    <div class="rating"><?php echo $stars_html; ?></div>
-                </div>
+                <?php if ($reviewsEnabled): ?>
+                  <div class="rating" style="margin-bottom: 10px;"><?= Product::ratingStars((float)($row['rating'] ?? 5)) ?></div>
+                <?php endif; ?>
                 <p class="card_price" style="display: inline-flex; align-items: center; gap: 8px;">
-                    <span style="font-weight: 700; color: #0f172a;"><?php echo number_format($final_price, 2); ?> <?= lang('currency_egp') ?></span>
+                    <span style="font-weight: 700; color: #0f172a;"><?= !empty($variantPricing['variant_range']) ? htmlspecialchars(lang('variant_from')) . ' ' : '' ?><?php echo Money::formatNumber($final_price); ?> <?= htmlspecialchars(lang('currency_egp'), ENT_QUOTES, 'UTF-8') ?></span>
                     <?php if($has_coupon_discount): ?>
-                        <del style="color: #ef4444; font-size: 0.85em; font-weight: normal;">><?php echo htmlspecialchars($row['price']); ?> <?= lang('currency_egp') ?></del>
+                        <del style="color: #ef4444; font-size: 0.85em; font-weight: normal;"><?= Money::formatNumber($row['price']) ?> <?= htmlspecialchars(lang('currency_egp'), ENT_QUOTES, 'UTF-8') ?></del>
                     <?php endif; ?>
                 </p>
                <?php require APP_DIR . '/Views/partials/stock_badge.php'; ?>
                <div style="display: flex; justify-content: center; align-items: center; gap: 15px; width: 100%; margin-top: 15px;">
+                   <?php if ($variantPricing): ?>
+                     <a class="variant-card-link" href="/product?id=<?= (int)$row['id'] ?>"><?= lang('variant_select') ?></a>
+                   <?php else: ?>
                    <button class="card_btn" data-id="<?php echo $row['id']; ?>" data-stock="<?= $stockQty ?>" <?= $stockQty <= 0 ? 'disabled' : '' ?> style="flex: 1; margin: 0; padding: 10px 15px;"><?= lang($stockQty <= 0 ? 'stock_out_of_stock' : 'add_to_cart') ?></button>
+                   <?php endif; ?>
                   <?php 
                   $favoriteIds = [];
                   if (Session::isLoggedIn()) {
@@ -670,41 +676,48 @@ $activeCoupons =$globalCouponModel->getActiveStrikethroughCoupons();
           <?php endforeach; ?>
         </div>
       </section>
+      <?php if ($customBranding && $promotionProduct !== null): ?>
+      <?php
+      $promotionTitle = langField($promotionProduct, 'title');
+      $promotionDescription = trim(strip_tags(langField($promotionProduct, 'description')));
+      ?>
       <section class="offer">
         <div class="offer_items container">
           <div class="offer_item ">
-            <span><?= lang('exclusive_on_store') ?></span>
-            <h2 class="offer_title">Smart Band 4</h2>
-            <p class="offer_description">
-              <?= lang('offer_smart_band_desc') ?>
-            </p>
-            <a href="/products" class="btn">→ <?= lang('buy_now') ?></a>
+            <span><?= htmlspecialchars(lang('exclusive_on_store'), ENT_QUOTES, 'UTF-8') ?></span>
+            <h2 class="offer_title"><?= htmlspecialchars($promotionTitle) ?></h2>
+            <?php if ($promotionDescription !== ''): ?>
+              <p class="offer_description"><?= htmlspecialchars(mb_strimwidth($promotionDescription, 0, 180, '…', 'UTF-8')) ?></p>
+            <?php endif; ?>
+            <a href="/product?id=<?= (int)$promotionProduct['id'] ?>" class="btn">→ <?= lang('buy_now') ?></a>
           </div>
           <div class="offer_item offer_item_mobile">
-            <img src="/images/products/product-13.png" class="offer-img">
+            <img src="<?= htmlspecialchars(Product::getImageUrl($promotionProduct['image_url'] ?? null)) ?>" alt="<?= htmlspecialchars($promotionTitle) ?>" class="offer-img">
           </div>
         </div>
       </section>
-      <section class="services container" id="services">
-        <h2 class="main_title"><?= lang('services') ?></h2>
+      <?php endif; ?>
+      <section class="services container" id="shopping-help">
+        <h2 class="main_title"><?= lang('store_shopping_help') ?></h2>
         <div class="ser-container grid_content">
           <div class="service">
             <img src="/images/services/service-1.png" alt="" class="service_img">
             <h3 class="service_title"><?= lang('delivery') ?></h3>
-            <p class="service_p"><?= lang('free_shipping_over') ?? 'شحن مجاني لجميع الطلبات التى تزيد عن 1000 جنية' ?></p>
+            <p class="service_p"><?= lang('store_delivery_details') ?></p>
           </div>
           <div class="service">
             <img src="/images/services/service-2.png" alt="" class="service_img">
-            <h3 class="service_title"><?= lang('customer_service') ?></h3>
-            <p class="service_p"><?= lang('customer_service_24_7') ?? 'خدمة العملاء ودية على مدار 24 الساعة طوال ايام الأسبوع' ?></p>
+            <h3 class="service_title"><?= lang('order_tracking_title') ?></h3>
+            <p class="service_p"><?= lang('store_tracking_details') ?></p>
           </div>
           <div class="service">
             <img src="/images/services/service-3.png" alt="" class="service_img">
-            <h3 class="service_title"><?= lang('money_back_guarantee') ?></h3>
-            <p class="service_p"><?= lang('money_back_15_days') ?? 'نقوم بإرجاع الأموال خلال 15 يوم كحد أقصي' ?></p>
+            <h3 class="service_title"><?= lang('store_order_help') ?></h3>
+            <p class="service_p"><?= lang('store_return_details') ?></p>
           </div>
         </div>
       </section>
+      <?php if ($reviewsEnabled): ?>
       <section class="testimonial container">
         <h2 class="main_title"><?= lang('comments_title') ?></h2>
         <div class="testimonial_boxs grid_content">
@@ -739,7 +752,7 @@ $activeCoupons =$globalCouponModel->getActiveStrikethroughCoupons();
           <div class="testimonial_box">
             <i class="fa-solid fa-quote-left quote_icon"></i>
               <p>
-                <?= lang('testimonial_3_text') ?>
+                <?= htmlspecialchars(lang('testimonial_3_text'), ENT_QUOTES, 'UTF-8') ?>
               </p>
               <div class="rating">
                 <i class="fa-solid fa-star"></i>
@@ -753,18 +766,23 @@ $activeCoupons =$globalCouponModel->getActiveStrikethroughCoupons();
           </div>
         </div>
       </section>
-      <div class="brands container">
-        <div class="brand">
-          <img src="/images/brands/Adidas.png" alt="">
+      <?php endif; ?>
+      <?php if (Setting::isFeatureEnabled('brands', $site_settings)): ?>
+        <?php
+        $customBrandLogos = isset($site_settings['brands_enabled']) ? (new BrandLogo())->all() : [];
+        $brandLogos = $customBrandLogos ?: [
+            ['image_url' => 'images/brands/Adidas.png', 'name' => ''],
+            ['image_url' => 'images/brands/dell.png', 'name' => ''],
+            ['image_url' => 'images/brands/mi.png', 'name' => ''],
+            ['image_url' => 'images/brands/huawei.png', 'name' => ''],
+        ];
+        ?>
+        <div class="brands container<?= $customBrandLogos ? ' brands-custom' : '' ?>">
+          <?php foreach ($brandLogos as $logo): ?>
+            <div class="brand">
+              <img src="/<?= htmlspecialchars($logo['image_url']) ?>" alt="<?= htmlspecialchars($logo['name']) ?>">
+            </div>
+          <?php endforeach; ?>
         </div>
-        <div class="brand">
-          <img src="/images/brands/dell.png" alt="">
-        </div>
-        <div class="brand">
-          <img src="/images/brands/mi.png" alt="">
-        </div>
-        <div class="brand">
-          <img src="/images/brands/huawei.png" alt="">
-        </div>
-      </div>
+      <?php endif; ?>
     </main>

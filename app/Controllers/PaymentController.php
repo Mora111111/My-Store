@@ -1,372 +1,529 @@
 <?php
 class PaymentController {
+    private const TEST_WALLET_PHONE = '01010101010';
+    private const PAYMENT_HOSTS = ['accept.paymob.com', 'accept.paymobsolutions.com'];
+
+    public static function isMethodConfigured(string $method): bool {
+        if (!Plan::hasFeature('online_payment') || PAYMOB_API_KEY === '' || PAYMOB_HMAC_SECRET === '') {
+            return false;
+        }
+
+        return match ($method) {
+            'online_wallet' => PAYMOB_WALLET_INTEGRATION_ID > 0,
+            'online', 'online_card' => PAYMOB_CARD_INTEGRATION_ID > 0 && PAYMOB_IFRAME_ID > 0,
+            default => false,
+        };
+    }
+
+    public function showPay(): void {
+        $this->requireOnlinePlan();
+        $order = $this->ownedReservation($_GET['order_id'] ?? null);
+        header('Cache-Control: no-store');
+        $orderId = (int)$order['id'];
+        $heading = htmlspecialchars(lang('checkout'), ENT_QUOTES, 'UTF-8');
+        $button = htmlspecialchars(lang('payment_continue'), ENT_QUOTES, 'UTF-8');
+        $totalLabel = htmlspecialchars(lang('order_total_title'), ENT_QUOTES, 'UTF-8');
+        $amount = htmlspecialchars(Money::formatNumber($order['total_price']) . ' ' . Setting::orderCurrency($order), ENT_QUOTES, 'UTF-8');
+        self::renderPaymentHead();
+        echo '<main class="container"><h1>' . $heading . '</h1><p>' . $totalLabel . ' <strong>' . $amount . '</strong></p><form method="POST" action="/payment/pay">'
+            . CSRF::getField() . '<input type="hidden" name="order_id" value="' . $orderId . '">'
+            . '<button class="home_btn" type="submit">' . $button . '</button></form></main>';
+    }
+
     public function pay(): void {
-        if (!Session::get('user_id')) {
-            header('Location: /login');
-            exit;
-        }
-        
-        $orderId = (int)($_GET['order_id'] ?? 0);
-        if (!$orderId) {
-            header('Location: /my-orders');
-            exit;
-        }
-        
-        $db = Database::getInstance()->getConnection();
-        $stmt = $db->prepare("SELECT * FROM orders WHERE id = ? AND user_id = ?");
-        $stmt->execute([$orderId, Session::get('user_id')]);
-        $order = $stmt->fetch();
-        
-        if (!$order) {
-            header('Location: /my-orders');
-            exit;
+        $token = $_POST['csrf_token'] ?? null;
+        if (!is_string($token) || $token === '' || !CSRF::validate($token)) {
+            http_response_code(403);
+            return;
         }
 
-        $isWallet = ($order['payment_method'] === 'online_wallet');
-        $isCard = ($order['payment_method'] === 'online_card' || $order['payment_method'] === 'online');
-        
-        if ((!$isWallet && !$isCard) || $order['payment_status'] === 'paid' || $order['status'] === 'ملغي') {
-            header('Location: /my-orders');
+        $this->requireOnlinePlan();
+        $order = $this->ownedReservation($_POST['order_id'] ?? null);
+        $orderId = (int)$order['id'];
+        $userId = (int)$order['user_id'];
+        $settings = (new Setting())->getSettings();
+        $method = $order['payment_method'];
+        if (!Setting::isFeatureEnabled('online_payment', $settings) || !self::isMethodConfigured($method)) {
+            $this->failPayment('paymob_not_configured', 503);
+        }
+
+        $wallet = $method === 'online_wallet';
+        $phone = $this->resolveBillingPhone((string)$order['phone'], $wallet);
+        if ($phone === null) {
+            $this->failPayment('paymob_invalid_phone', 422);
+        }
+
+        $integration = $wallet ? PAYMOB_WALLET_INTEGRATION_ID : PAYMOB_CARD_INTEGRATION_ID;
+        $redirect = null;
+        try {
+            $payments = new Payment();
+            if (!$payments->acquireInitiationLock($orderId)) {
+                $this->failPayment('payment_result_pending', 409);
+            }
+            try {
+                $prepared = $payments->prepareAttempt($orderId, $userId, $integration, PAYMOB_TEST_MODE);
+                if ($prepared) {
+                    $redirect = $this->startOrResume($payments, $prepared['order'], $prepared['attempt'], $wallet, $phone, $settings);
+                }
+            } finally {
+                $payments->releaseInitiationLock($orderId);
+            }
+        } catch (Throwable $e) {
+            error_log('Paymob initiation failed for order ' . $orderId);
+        }
+
+        if ($redirect === null) {
+            $this->failPayment($wallet ? 'paymob_wallet_failed' : 'payment_provider_unavailable', 502);
+        }
+        $this->ownedReservation($orderId);
+        Session::set('payment_checkout_order', $orderId);
+        header('Cache-Control: no-store');
+        header('Referrer-Policy: no-referrer');
+        header('Location: ' . $redirect, true, 303);
+        exit;
+    }
+
+    private function ownedReservation(mixed $rawId): array {
+        $userId = (int)Session::get('user_id');
+        if ($userId <= 0) {
+            header('Location: /login', true, 303);
             exit;
         }
-        
-        $settingModel = new Setting();
-        $settings = $settingModel->getSettings();
-        
-        $apiKey = trim($settings['gateway_api_key'] ?? '');
-        $iframeId = trim($settings['gateway_iframe_id'] ?? '');
-        
-        $cardIntId = (int)trim($settings['gateway_integration_id'] ?? 0);
-        $walletIntId = (int)trim($settings['gateway_integration_id_wallet'] ?? 0);
-        $integrationId = $isWallet ? $walletIntId : $cardIntId;
-        
-        if (empty($apiKey) || $integrationId === 0) {
-            die("<h2 style='text-align:center; margin-top:50px; font-family:sans-serif;'>عذراً، رقم الدمج غير موجود. يرجى التأكد من حفظ إعدادات بوابات الدفع في لوحة التحكم.</h2>");
+        $orderId = self::positiveInteger($rawId);
+        $order = $orderId !== null ? (new Order())->getByIdAndUser($orderId, $userId) : false;
+        if (!$order || !Order::isPaymentReservation($order) || Order::paymentExpiresAt($order) <= time()) {
+            header('Location: /my-orders', true, 303);
+            exit;
         }
-        
-        $amountCents = (int)round((float)$order['total_price'] * 100);
-        
-        $authResponse = $this->cURL('https://accept.paymob.com/api/auth/tokens', ['api_key' => $apiKey]);
-        $token = $authResponse->token ?? null;
-        if (!$token) {
-            die("فشل المصادقة مع سيرفر الدفع.");
-        }
-        
-        $orderResponse = $this->cURL('https://accept.paymob.com/api/ecommerce/orders', [
-            'auth_token' => $token,
-            'delivery_needed' => 'false',
-            'amount_cents' => $amountCents,
-            'currency' => 'EGP',
-            'merchant_order_id' => $order['id'] . '_' . time()
-        ]);
-        $paymobOrderId = (int)($orderResponse->id ?? 0);
-        if (!$paymobOrderId) {
-            die("فشل تسجيل الطلب في بوابة الدفع.");
-        }
-        
-        $fullName = trim($order['full_name']);
-        $nameParts = explode(' ', $fullName);
-        $firstName = !empty($nameParts[0]) ? $nameParts[0] : 'Customer';
-        $lastName = (count($nameParts) > 1 && !empty($nameParts[1])) ? $nameParts[1] : 'User';
-        
-        $rawPhone = !empty($order['phone']) ? preg_replace('/[^0-9]/', '', $order['phone']) : '';
-        if (str_starts_with($rawPhone, '00201') && strlen($rawPhone) === 14) {
-            $rawPhone = substr($rawPhone, 3);
-        } elseif (str_starts_with($rawPhone, '201') && strlen($rawPhone) === 12) {
-            $rawPhone = substr($rawPhone, 1);
-        }
-        $isValidEgyptianPhone = (bool)preg_match('/^01[0125][0-9]{8}$/', $rawPhone);
-        $finalPhone = $isValidEgyptianPhone ? $rawPhone : '01010101010';
+        return $order;
+    }
 
-        $paymentToken = $this->requestPaymentToken($token, $amountCents, $paymobOrderId, $order, $firstName, $lastName, $finalPhone, $integrationId);
-        if (!$paymentToken) {
-            die("فشل توليد مفتاح الدفع النهائي.");
+    private function startOrResume(Payment $payments, array $order, array $attempt, bool $wallet, string $phone, array $settings): ?string {
+        if ($this->validRedirect($attempt['redirect_url'] ?? null)) {
+            return $attempt['redirect_url'];
         }
-        
-        if ($isWallet) {
-            $walletResponse = $this->cURL('https://accept.paymob.com/api/acceptance/payments/pay', [
-                'source' => [
-                    'identifier' => $finalPhone,
-                    'subtype' => 'WALLET'
-                ],
-                'payment_token' => $paymentToken
+        if ($wallet && (bool)$attempt['wallet_started']) {
+            return null;
+        }
+
+        $token = $this->requestAuthToken();
+        if ($token === null) {
+            return null;
+        }
+        $orderId = (int)$order['id'];
+        $providerOrderId = self::positiveInteger($attempt['provider_order_id']);
+        if ($providerOrderId === null) {
+            $providerOrder = $this->request('https://accept.paymob.com/api/ecommerce/orders', [
+                'auth_token' => $token,
+                'delivery_needed' => 'false',
+                'amount_cents' => (int)$attempt['amount_cents'],
+                'currency' => $attempt['currency'],
+                'merchant_order_id' => $attempt['merchant_reference'],
             ]);
-            $redirectUrl = !empty($walletResponse->redirect_url)
-                ? $walletResponse->redirect_url
-                : (!empty($walletResponse->iframe_redirection_url) ? $walletResponse->iframe_redirection_url : null);
+            $providerOrderId = self::positiveInteger($providerOrder['id'] ?? null);
+            if ($providerOrderId === null || !$payments->bindProviderOrder($orderId, $providerOrderId)) {
+                return null;
+            }
+        }
 
-            if (!$this->isValidWalletRedirect($walletResponse, $redirectUrl) && $finalPhone !== '01010101010') {
-                $retryOrderResponse = $this->cURL('https://accept.paymob.com/api/ecommerce/orders', [
-                    'auth_token' => $token,
-                    'delivery_needed' => 'false',
-                    'amount_cents' => $amountCents,
-                    'currency' => 'EGP',
-                    'merchant_order_id' => $order['id'] . '_' . time() . '_retry'
-                ]);
-                $retryPaymobOrderId = (int)($retryOrderResponse->id ?? $paymobOrderId);
-                $retryPaymentToken = $this->requestPaymentToken($token, $amountCents, $retryPaymobOrderId, $order, $firstName, $lastName, '01010101010', $integrationId);
+        $customer = (new User())->findById((int)$order['user_id']);
+        $email = $this->resolveBillingEmail($customer['email'] ?? '', $settings['email'] ?? '');
+        $paymentToken = $this->requestPaymentToken($token, $providerOrderId, $order, $attempt, $phone, $email);
+        if ($paymentToken === null) {
+            return null;
+        }
 
-                if ($retryPaymentToken) {
-                    $walletResponse = $this->cURL('https://accept.paymob.com/api/acceptance/payments/pay', [
-                        'source' => [
-                            'identifier' => '01010101010',
-                            'subtype' => 'WALLET'
-                        ],
-                        'payment_token' => $retryPaymentToken
-                    ]);
-                    $redirectUrl = !empty($walletResponse->redirect_url)
-                        ? $walletResponse->redirect_url
-                        : (!empty($walletResponse->iframe_redirection_url) ? $walletResponse->iframe_redirection_url : null);
+        if (!$wallet) {
+            $redirect = 'https://accept.paymob.com/api/acceptance/iframes/' . PAYMOB_IFRAME_ID
+                . '?payment_token=' . rawurlencode($paymentToken);
+        } else {
+            if (!$payments->beginWalletRequest($orderId)) {
+                return null;
+            }
+            $walletResponse = $this->startWallet($phone, $paymentToken);
+            $redirect = $this->walletRedirect($walletResponse);
+            if ($redirect === null && PAYMOB_TEST_MODE && $phone !== self::TEST_WALLET_PHONE
+                && self::providerBoolean($walletResponse['pending'] ?? null) === false
+                && self::providerBoolean($walletResponse['success'] ?? null) === false) {
+                $retryToken = $this->requestPaymentToken($token, $providerOrderId, $order, $attempt, self::TEST_WALLET_PHONE, $email);
+                if ($retryToken !== null) {
+                    $redirect = $this->walletRedirect($this->startWallet(self::TEST_WALLET_PHONE, $retryToken));
                 }
             }
+        }
 
-            if ($this->isValidWalletRedirect($walletResponse, $redirectUrl)) {
-                header('Location: ' . $redirectUrl);
-                exit;
+        if ($redirect !== null) {
+            $payments->rememberRedirect($orderId, $redirect);
+        }
+        return $redirect;
+    }
+
+    private function resolveBillingPhone(string $phone, bool $isWallet): ?string {
+        $digits = preg_replace('/[^0-9]/', '', $phone);
+        if (str_starts_with($digits, '00201') && strlen($digits) === 14) {
+            $digits = substr($digits, 3);
+        } elseif (str_starts_with($digits, '201') && strlen($digits) === 12) {
+            $digits = substr($digits, 1);
+        }
+
+        if (preg_match('/^01[0125][0-9]{8}$/D', $digits)) {
+            return $digits;
+        }
+        return $isWallet && PAYMOB_TEST_MODE === true ? self::TEST_WALLET_PHONE : null;
+    }
+
+    private function resolveBillingEmail(string $customerEmail, string $storeEmail): string {
+        foreach ([$customerEmail, $storeEmail] as $email) {
+            $email = trim($email);
+            if (filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                return $email;
             }
-            die("فشل توليد رابط الدفع للمحفظة الإلكترونية.");
-        } else {
-            header('Location: https://accept.paymob.com/api/acceptance/iframes/' . $iframeId . '?payment_token=' . $paymentToken);
-            exit;
+        }
+        return 'customer@store.local';
+    }
+
+    private function requireOnlinePlan(): void {
+        if (!Plan::hasFeature('online_payment')) {
+            $this->failPayment('paymob_not_configured', 403);
         }
     }
 
-    private function requestPaymentToken(string $token, int $amountCents, int $paymobOrderId, array $order, string $firstName, string $lastName, string $phone, int $integrationId): ?string {
-        $paymentKeyResponse = $this->cURL('https://accept.paymob.com/api/acceptance/payment_keys', [
+    private function failPayment(string $key, int $status): never {
+        http_response_code($status);
+        echo htmlspecialchars(lang($key), ENT_QUOTES, 'UTF-8');
+        exit;
+    }
+
+    private function requestPaymentToken(string $token, int $providerOrderId, array $order, array $attempt, string $phone, string $email): ?string {
+        $remaining = (int)$attempt['expires_at'] - time();
+        if ($remaining < 1) {
+            return null;
+        }
+        $name = preg_split('/\s+/', trim($order['full_name']), 2, PREG_SPLIT_NO_EMPTY) ?: [];
+        $response = $this->request('https://accept.paymob.com/api/acceptance/payment_keys', [
             'auth_token' => $token,
-            'amount_cents' => $amountCents,
-            'expiration' => 1800,
-            'order_id' => $paymobOrderId,
+            'amount_cents' => (int)$attempt['amount_cents'],
+            'expiration' => $remaining,
+            'order_id' => $providerOrderId,
             'billing_data' => [
                 'apartment' => 'NA',
-                'email' => 'customer@domain.com',
+                'email' => $email,
                 'floor' => 'NA',
-                'first_name' => $firstName,
-                'street' => !empty($order['address_line1']) ? $order['address_line1'] : 'NA',
+                'first_name' => $name[0] ?? 'Customer',
+                'street' => $order['address_line1'] ?: 'NA',
                 'building' => 'NA',
                 'phone_number' => $phone,
                 'shipping_method' => 'NA',
-                'postal_code' => !empty($order['zip_code']) ? $order['zip_code'] : 'NA',
-                'city' => !empty($order['city']) ? $order['city'] : 'NA',
+                'postal_code' => $order['zip_code'] ?: 'NA',
+                'city' => $order['city'] ?: 'NA',
                 'country' => 'EG',
-                'last_name' => $lastName,
-                'state' => !empty($order['governorate']) ? $order['governorate'] : 'NA'
+                'last_name' => $name[1] ?? 'User',
+                'state' => $order['governorate'] ?: 'NA',
             ],
-            'currency' => 'EGP',
-            'integration_id' => $integrationId
+            'currency' => $attempt['currency'],
+            'integration_id' => (int)$attempt['integration_id'],
+            'lock_order_when_paid' => true,
         ]);
-        return $paymentKeyResponse->token ?? null;
+        $paymentToken = $response['token'] ?? null;
+        return is_string($paymentToken) && $paymentToken !== '' ? $paymentToken : null;
     }
 
-    private function isValidWalletRedirect(?object $walletResponse, ?string $redirectUrl): bool {
-        if (empty($redirectUrl)) {
+    private function startWallet(string $phone, string $paymentToken): ?array {
+        return $this->request('https://accept.paymob.com/api/acceptance/payments/pay', [
+            'source' => ['identifier' => $phone, 'subtype' => 'WALLET'],
+            'payment_token' => $paymentToken,
+        ]);
+    }
+
+    private function walletRedirect(?array $response): ?string {
+        $url = ($response['redirect_url'] ?? '') ?: ($response['iframe_redirection_url'] ?? null);
+        $pending = self::providerBoolean($response['pending'] ?? null);
+        $success = self::providerBoolean($response['success'] ?? null);
+        if (!$this->validRedirect($url) || str_contains($url, 'success=false')
+            || ($pending === false && $success !== true)) {
+            return null;
+        }
+        return $url;
+    }
+
+    private function validRedirect(mixed $value): bool {
+        if (!is_string($value) || strlen($value) > 8192 || !filter_var($value, FILTER_VALIDATE_URL)
+            || str_contains($value, '\\') || preg_match('/[\x00-\x20\x7f]/', $value)) {
             return false;
         }
-        if (strpos($redirectUrl, 'success=false') !== false) {
+        $parts = parse_url($value);
+        return $parts !== false && strtolower($parts['scheme'] ?? '') === 'https'
+            && in_array(strtolower($parts['host'] ?? ''), self::PAYMENT_HOSTS, true)
+            && (!isset($parts['port']) || $parts['port'] === 443)
+            && !isset($parts['user']) && !isset($parts['pass']);
+    }
+
+    public function callback(): void {
+        $body = file_get_contents('php://input', false, null, 0, 262145);
+        if (!is_string($body) || strlen($body) > 262144) {
+            http_response_code(400);
+            return;
+        }
+
+        $payload = json_decode($body, true, 32, JSON_BIGINT_AS_STRING);
+        if (!is_array($payload) || !is_array($payload['obj'] ?? null)
+            || (isset($payload['type']) && $payload['type'] !== 'TRANSACTION')) {
+            http_response_code(400);
+            return;
+        }
+        $event = $this->verifyEvent($payload['obj'], $_GET['hmac'] ?? null);
+        if ($event === null) {
+            http_response_code(401);
+            return;
+        }
+        if ($event['outcome'] === 'pending') {
+            http_response_code(200);
+            return;
+        }
+
+        try {
+            $payment = new Payment();
+            if ($payment->hasRecordedOutcome($event)) {
+                http_response_code(200);
+                return;
+            }
+            $authoritative = $this->inspectTransaction($event);
+            if ($authoritative === null) {
+                header('Retry-After: 30');
+                http_response_code(503);
+                return;
+            }
+            if ($authoritative === false || !$payment->recordEvent($authoritative)) {
+                http_response_code(422);
+                return;
+            }
+            http_response_code(200);
+        } catch (Throwable $e) {
+            error_log('Paymob settlement unavailable for transaction ' . $event['provider_transaction_id']);
+            header('Retry-After: 30');
+            http_response_code(503);
+        }
+    }
+
+    public function response(): void {
+        header('Cache-Control: no-store');
+        header('Referrer-Policy: no-referrer');
+        $userId = (int)Session::get('user_id');
+        $event = $this->verifyEvent($_GET, $_GET['hmac'] ?? null);
+        $result = null;
+        try {
+            if ($event !== null && $userId > 0) {
+                $result = (new Payment())->getCustomerResult($event, $userId);
+            }
+        } catch (Throwable $e) {
+            error_log('Paymob return status unavailable');
+        }
+        $status = $result['status'] ?? 'pending';
+        $clearCart = $status === 'paid' && Session::get('payment_checkout_order') === $result['order_id'];
+        if ($clearCart) {
+            Session::remove('payment_checkout_order');
+        }
+
+        $heading = htmlspecialchars(lang('payment_result_' . $status), ENT_QUOTES, 'UTF-8');
+        $link = $status === 'failed' ? '/checkout' : '/my-orders';
+        $label = htmlspecialchars(lang($status === 'failed' ? 'checkout' : 'my_orders'), ENT_QUOTES, 'UTF-8');
+        self::renderPaymentHead();
+        echo '<main class="container" style="text-align:center;padding:50px"><h1>' . $heading
+            . '</h1><a class="home_btn" href="' . $link . '">' . $label . '</a></main>';
+        if ($clearCart) {
+            echo "<script>['cards','total_Price','activeCoupon'].forEach(key => localStorage.removeItem(key));</script>";
+        }
+    }
+
+    private static function renderPaymentHead(): void {
+        echo '<!doctype html><meta charset="utf-8">'
+            . '<link rel="icon" href="' . htmlspecialchars(Setting::getFaviconUrl(), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '">'
+            . '<link rel="stylesheet" href="' . Asset::url('/css/cairo.css') . '">'
+            . '<link rel="stylesheet" href="' . Asset::url('/style.css') . '">';
+    }
+
+    private function verifyEvent(array $data, mixed $hmac): ?array {
+        if (PAYMOB_HMAC_SECRET === '' || !is_string($hmac) || !preg_match('/^[0-9a-f]{128}$/Di', $hmac)) {
+            return null;
+        }
+        $values = $this->eventFields($data);
+        if ($values === null || !hash_equals(hash_hmac('sha512', implode('', $values), PAYMOB_HMAC_SECRET), strtolower($hmac))) {
+            return null;
+        }
+        $event = $this->eventFromFields($values);
+        $integrations = array_filter([PAYMOB_CARD_INTEGRATION_ID, PAYMOB_WALLET_INTEGRATION_ID]);
+        return in_array($event['integration_id'], $integrations, true) ? $event : null;
+    }
+
+    private function eventFields(array $data): ?array {
+        $order = $data['order'] ?? $data['order_id'] ?? null;
+        if (is_array($order)) {
+            $order = $order['id'] ?? null;
+        }
+        if (isset($data['order_id']) && self::positiveInteger($data['order_id']) !== self::positiveInteger($order)) {
+            return null;
+        }
+        $source = is_array($data['source_data'] ?? null) ? $data['source_data'] : [];
+        $values = [
+            'amount_cents' => $data['amount_cents'] ?? null,
+            'created_at' => $data['created_at'] ?? null,
+            'currency' => $data['currency'] ?? null,
+            'error_occured' => self::signedBoolean($data['error_occured'] ?? false),
+            'has_parent_transaction' => self::signedBoolean($data['has_parent_transaction'] ?? null),
+            'id' => $data['id'] ?? null,
+            'integration_id' => $data['integration_id'] ?? null,
+            'is_3d_secure' => self::signedBoolean($data['is_3d_secure'] ?? null),
+            'is_auth' => self::signedBoolean($data['is_auth'] ?? null),
+            'is_capture' => self::signedBoolean($data['is_capture'] ?? null),
+            'is_refunded' => self::signedBoolean($data['is_refunded'] ?? null),
+            'is_standalone_payment' => self::signedBoolean($data['is_standalone_payment'] ?? null),
+            'is_voided' => self::signedBoolean($data['is_voided'] ?? null),
+            'order' => $order,
+            'owner' => $data['owner'] ?? null,
+            'pending' => self::signedBoolean($data['pending'] ?? null),
+            'source_data_pan' => $source['pan'] ?? $data['source_data_pan'] ?? '',
+            'source_data_sub_type' => $source['sub_type'] ?? $data['source_data_sub_type'] ?? '',
+            'source_data_type' => $source['type'] ?? $data['source_data_type'] ?? '',
+            'success' => self::signedBoolean($data['success'] ?? null),
+        ];
+
+        foreach ($values as $value) {
+            if (!is_string($value) && !is_int($value)) {
+                return null;
+            }
+        }
+        foreach (['amount_cents', 'id', 'integration_id', 'order', 'owner'] as $field) {
+            if (self::positiveInteger($values[$field]) === null) {
+                return null;
+            }
+        }
+        if ($values['currency'] !== Payment::CURRENCY || $values['created_at'] === '') {
+            return null;
+        }
+        return $values;
+    }
+
+    private function eventFromFields(array $fields): array {
+        $result = match (true) {
+            $fields['pending'] === 'true' => 'pending',
+            $fields['is_voided'] === 'true' || $fields['is_refunded'] === 'true' => 'reversal',
+            $fields['success'] !== 'true' || $fields['error_occured'] === 'true' => 'failed',
+            $fields['is_auth'] === 'true' => 'pending',
+            $fields['is_capture'] === 'true' => 'captured',
+            $fields['has_parent_transaction'] === 'true' => 'reversal',
+            $fields['is_standalone_payment'] === 'true' => 'captured',
+            default => 'pending',
+        };
+        return [
+            'provider_order_id' => (int)$fields['order'],
+            'provider_transaction_id' => (int)$fields['id'],
+            'amount_cents' => (int)$fields['amount_cents'],
+            'currency' => $fields['currency'],
+            'integration_id' => (int)$fields['integration_id'],
+            'owner' => (int)$fields['owner'],
+            'outcome' => $result,
+        ];
+    }
+
+    private function inspectTransaction(array $event): array|false|null {
+        $token = $this->requestAuthToken();
+        if ($token === null) {
+            return null;
+        }
+        $result = $this->request('https://accept.paymob.com/api/acceptance/transactions/' . $event['provider_transaction_id'], null, $token);
+        $live = self::providerBoolean($result['is_live'] ?? null);
+        if ($live === null) {
+            return null;
+        }
+        if ($live !== !PAYMOB_TEST_MODE) {
             return false;
         }
-        if (isset($walletResponse->pending)) {
-            $isPending = ($walletResponse->pending === true || $walletResponse->pending === 'true' || $walletResponse->pending === 1 || $walletResponse->pending === '1');
-            $isSuccess = isset($walletResponse->success) && ($walletResponse->success === true || $walletResponse->success === 'true' || $walletResponse->success === 1 || $walletResponse->success === '1');
-            if (!$isPending && !$isSuccess) {
+        $fields = $result !== null ? $this->eventFields($result) : null;
+        if ($fields === null || $fields['pending'] === 'true') {
+            return null;
+        }
+
+        $verified = $this->eventFromFields($fields);
+        foreach (['provider_order_id', 'provider_transaction_id', 'amount_cents', 'currency', 'integration_id', 'owner'] as $field) {
+            if ($event[$field] !== $verified[$field]) {
                 return false;
             }
         }
-        return true;
-    }
-    
-    public function callback(): void {
-        $data = file_get_contents('php://input');
-        $json = json_decode($data, true);
-        
-        if (!$json || !isset($json['obj']) || !is_array($json['obj'])) {
-            http_response_code(400);
-            exit;
+        if ($event['outcome'] === 'reversal' && $verified['outcome'] !== 'reversal') {
+            return null;
         }
-        
-        $obj = $json['obj'];
-        $merchantOrderId = (string)($obj['order']['merchant_order_id'] ?? '');
-        $orderIdParts = explode('_', $merchantOrderId);
-        $realOrderId = (int)($orderIdParts[0] ?? 0);
-        
-        $settingModel = new Setting();
-        $settings = $settingModel->getSettings();
-        $hmacSecret = trim($settings['gateway_hmac_secret'] ?? '');
-        $receivedHmac = (string)($_GET['hmac'] ?? '');
-        
-        if ($realOrderId > 0 && $this->verifyHmac($obj, $receivedHmac, $hmacSecret)) {
-            $isSuccess = ($obj['success'] ?? false) === true || ($obj['success'] ?? '') === 'true';
-            $trxId = (string)($obj['id'] ?? ($isSuccess ? 'paid_transaction' : 'failed_transaction'));
-            $this->settleOrderPayment($realOrderId, $isSuccess, $trxId);
+        if ($verified['outcome'] === 'pending') {
+            return $event['outcome'] === 'captured' ? null : $verified;
         }
-        
-        http_response_code(200);
-        exit;
-    }
-    
-    public function response(): void {
-        $isVerifiedSuccess = false;
-        if (isset($_GET['hmac'], $_GET['merchant_order_id'])) {
-            $settingModel = new Setting();
-            $settings = $settingModel->getSettings();
-            $hmacSecret = trim($settings['gateway_hmac_secret'] ?? '');
-            $receivedHmac = (string)$_GET['hmac'];
-            $orderIdParts = explode('_', (string)$_GET['merchant_order_id']);
-            $realOrderId = (int)($orderIdParts[0] ?? 0);
-
-            if ($realOrderId > 0 && $this->verifyHmac($_GET, $receivedHmac, $hmacSecret)) {
-                $isSuccess = ($_GET['success'] ?? 'false') === 'true' || ($_GET['success'] ?? false) === true;
-                $trxId = (string)($_GET['id'] ?? ($isSuccess ? 'paid_transaction' : 'failed_transaction'));
-                $this->settleOrderPayment($realOrderId, $isSuccess, $trxId);
-                $isVerifiedSuccess = $isSuccess;
-            }
+        if ($event['outcome'] === 'captured' && $verified['outcome'] === 'failed') {
+            return null;
         }
-
-        if ($isVerifiedSuccess) {
-            echo "<div style='text-align:center; padding:50px; font-family:sans-serif; background:#f0fdf4; height:100vh; display:flex; flex-direction:column; justify-content:center; align-items:center;'>
-                    <h1 style='color:#166534; font-size:40px; margin-bottom:20px;'>تم الدفع بنجاح!</h1>
-                    <p style='color:#15803d; font-size:20px; margin-bottom:40px;'>نشكرك، تم استلام طلبك وتأكيد الدفع.</p>
-                    <a href='/my-orders' style='padding:15px 30px; background:#10b981; color:#fff; text-decoration:none; border-radius:8px; font-size:18px; font-weight:bold;'>العودة لطلباتي</a>
-                  </div>
-                  <script>
-                    localStorage.removeItem('cards');
-                    localStorage.removeItem('total_Price');
-                    localStorage.removeItem('activeCoupon');
-                  </script>";
-        } else {
-            echo "<div style='text-align:center; padding:50px; font-family:sans-serif; background:#fef2f2; height:100vh; display:flex; flex-direction:column; justify-content:center; align-items:center;'>
-                    <h1 style='color:#991b1b; font-size:40px; margin-bottom:20px;'>فشلت عملية الدفع!</h1>
-                    <p style='color:#b91c1c; font-size:20px; margin-bottom:40px;'>عذراً، حدث خطأ أثناء معالجة الدفع أو تم رفض العملية من البنك.</p>
-                    <a href='/checkout' style='padding:15px 30px; background:#ef4444; color:#fff; text-decoration:none; border-radius:8px; font-size:18px; font-weight:bold;'>حاول مرة أخرى</a>
-                  </div>";
-        }
-        exit;
+        $verified['test_mode'] = PAYMOB_TEST_MODE;
+        return $verified;
     }
 
-    private function verifyHmac(array $data, string $receivedHmac, string $hmacSecret): bool {
-        if ($hmacSecret === '' || $receivedHmac === '') {
-            return false;
-        }
-
-        $boolToStr = static function ($val): string {
-            if (is_bool($val)) {
-                return $val ? 'true' : 'false';
-            }
-            if (is_string($val)) {
-                $low = strtolower(trim($val));
-                return ($low === 'true' || $low === '1') ? 'true' : 'false';
-            }
-            return $val ? 'true' : 'false';
+    private static function providerBoolean(mixed $value): ?bool {
+        return match ($value) {
+            true, 'true', 1, '1' => true,
+            false, 'false', 0, '0' => false,
+            default => null,
         };
-
-        $orderId = is_array($data['order'] ?? null) ? ($data['order']['id'] ?? '') : ($data['order'] ?? '');
-        $pan = is_array($data['source_data'] ?? null) ? ($data['source_data']['pan'] ?? '') : ($data['source_data_pan'] ?? '');
-        $subType = is_array($data['source_data'] ?? null) ? ($data['source_data']['sub_type'] ?? '') : ($data['source_data_sub_type'] ?? '');
-        $srcType = is_array($data['source_data'] ?? null) ? ($data['source_data']['type'] ?? '') : ($data['source_data_type'] ?? '');
-
-        $requestData = [
-            'amount_cents' => (string)($data['amount_cents'] ?? ''),
-            'created_at' => (string)($data['created_at'] ?? ''),
-            'currency' => (string)($data['currency'] ?? ''),
-            'error_occured' => $boolToStr($data['error_occured'] ?? false),
-            'has_parent_transaction' => $boolToStr($data['has_parent_transaction'] ?? false),
-            'id' => (string)($data['id'] ?? ''),
-            'integration_id' => (string)($data['integration_id'] ?? ''),
-            'is_3d_secure' => $boolToStr($data['is_3d_secure'] ?? false),
-            'is_auth' => $boolToStr($data['is_auth'] ?? false),
-            'is_capture' => $boolToStr($data['is_capture'] ?? false),
-            'is_refunded' => $boolToStr($data['is_refunded'] ?? false),
-            'is_standalone_payment' => $boolToStr($data['is_standalone_payment'] ?? false),
-            'is_voided' => $boolToStr($data['is_voided'] ?? false),
-            'order' => (string)$orderId,
-            'owner' => (string)($data['owner'] ?? ''),
-            'pending' => $boolToStr($data['pending'] ?? false),
-            'source_data_pan' => (string)$pan,
-            'source_data_sub_type' => (string)$subType,
-            'source_data_type' => (string)$srcType,
-            'success' => $boolToStr($data['success'] ?? false)
-        ];
-
-        $calculatedHmac = hash_hmac('sha512', implode('', $requestData), $hmacSecret);
-        return hash_equals($calculatedHmac, $receivedHmac);
     }
 
-    private function settleOrderPayment(int $realOrderId, bool $success, string $transactionId): void {
-        if ($realOrderId <= 0) {
-            return;
-        }
-        $db = Database::getInstance()->getConnection();
-        try {
-            $db->beginTransaction();
-            $stmt = $db->prepare("SELECT id, status, payment_status, products FROM orders WHERE id = ? LIMIT 1 FOR UPDATE");
-            $stmt->execute([$realOrderId]);
-            $order = $stmt->fetch(PDO::FETCH_ASSOC);
-
-            if (!$order) {
-                $db->rollBack();
-                return;
-            }
-
-            if ($success) {
-                if (($order['payment_status'] ?? 'pending') !== 'paid') {
-                    $updateStmt = $db->prepare("UPDATE orders SET payment_status = 'paid', status = 'قيد المراجعة', user_hidden = 0, admin_hidden = 0, transaction_id = ? WHERE id = ?");
-                    $updateStmt->execute([$transactionId, $realOrderId]);
-
-                    if ($order['status'] === 'ملغي') {
-                        $products = json_decode($order['products'] ?? '[]', true);
-                        if (is_array($products)) {
-                            $deductStmt = $db->prepare("UPDATE products SET quantity = GREATEST(0, quantity - ?) WHERE id = ?");
-                            foreach ($products as $item) {
-                                $qty = (int)($item['quantity'] ?? $item['number'] ?? 1);
-                                $prodId = (int)($item['id'] ?? 0);
-                                if ($prodId > 0 && $qty > 0) {
-                                    $deductStmt->execute([$qty, $prodId]);
-                                }
-                            }
-                        }
-                    }
-                }
-                $db->commit();
-                return;
-            }
-
-            if ($order['status'] === 'بانتظار الدفع' && ($order['payment_status'] ?? 'pending') === 'pending') {
-                $updateStmt = $db->prepare("UPDATE orders SET payment_status = 'failed', status = 'ملغي', user_hidden = 1, admin_hidden = 1, transaction_id = ? WHERE id = ? AND status = 'بانتظار الدفع' AND payment_status = 'pending'");
-                $updateStmt->execute([$transactionId, $realOrderId]);
-
-                if ($updateStmt->rowCount() > 0) {
-                    $products = json_decode($order['products'] ?? '[]', true);
-                    if (is_array($products)) {
-                        $restockStmt = $db->prepare("UPDATE products SET quantity = quantity + ? WHERE id = ?");
-                        foreach ($products as $item) {
-                            $qty = (int)($item['quantity'] ?? $item['number'] ?? 1);
-                            $prodId = (int)($item['id'] ?? 0);
-                            if ($prodId > 0 && $qty > 0) {
-                                $restockStmt->execute([$qty, $prodId]);
-                            }
-                        }
-                    }
-                }
-            }
-            $db->commit();
-        } catch (Throwable $e) {
-            if ($db->inTransaction()) {
-                $db->rollBack();
-            }
-        }
+    private static function signedBoolean(mixed $value): ?string {
+        return match (self::providerBoolean($value)) {
+            true => 'true',
+            false => 'false',
+            null => null,
+        };
     }
 
-    private function cURL($url, $data) {
-        $ch = curl_init($url);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_POST, true);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data));
-        curl_setopt($ch, CURLOPT_HTTPHEADER, [
-            'Content-Type: application/json'
+    private static function positiveInteger(mixed $value): ?int {
+        if ((!is_int($value) && !is_string($value)) || !preg_match('/^[1-9][0-9]{0,18}$/D', (string)$value)) {
+            return null;
+        }
+        $number = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        return $number === false ? null : $number;
+    }
+
+    private function requestAuthToken(): ?string {
+        if (PAYMOB_API_KEY === '') {
+            return null;
+        }
+        $result = $this->request('https://accept.paymob.com/api/auth/tokens', ['api_key' => PAYMOB_API_KEY]);
+        $token = $result['token'] ?? null;
+        return is_string($token) && preg_match('/^[A-Za-z0-9._~+\/=-]+$/D', $token) ? $token : null;
+    }
+
+    private function request(string $url, ?array $data, ?string $bearer = null): ?array {
+        $handle = curl_init($url);
+        if ($handle === false) {
+            return null;
+        }
+        $headers = ['Accept: application/json'];
+        if ($bearer !== null) {
+            $headers[] = 'Authorization: Bearer ' . $bearer;
+        }
+        if ($data !== null) {
+            $headers[] = 'Content-Type: application/json';
+            curl_setopt($handle, CURLOPT_POSTFIELDS, json_encode($data, JSON_THROW_ON_ERROR));
+        }
+        curl_setopt_array($handle, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_CONNECTTIMEOUT => 4,
+            CURLOPT_TIMEOUT => 12,
         ]);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true); 
-        $response = curl_exec($ch);
-        curl_close($ch);
-        return json_decode($response);
+        try {
+            $response = curl_exec($handle);
+            $status = curl_getinfo($handle, CURLINFO_HTTP_CODE);
+            if (!is_string($response) || $status < 200 || $status >= 300) {
+                return null;
+            }
+            $result = json_decode($response, true, 64, JSON_BIGINT_AS_STRING);
+            return is_array($result) ? $result : null;
+        } finally {
+            curl_close($handle);
+        }
     }
 }

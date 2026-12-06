@@ -1,54 +1,68 @@
 <?php
+
 class CouponApiController {
-   public function validate(): void {
-    header('Content-Type: application/json');
-    $data = json_decode(file_get_contents('php://input'), true);
-    $code = strtoupper(trim($data['code'] ?? ''));
-    $cartIds = $data['cart_ids'] ?? [];
-
-    if (empty($code)) {
-        echo json_encode(['success' => false, 'message' => 'الرجاء إدخال كود الخصم.']); exit;
+    public function validate(): void {
+        $this->price(true);
     }
 
-    $db = Database::getInstance()->getConnection();
-    $stmt = $db->prepare("SELECT * FROM coupons WHERE code = ? AND status = 1 AND show_strikethrough = 0 LIMIT 1");
-    $stmt->execute([$code]);
-    $coupon = $stmt->fetch(PDO::FETCH_ASSOC);
-
-    if (!$coupon) {
-        echo json_encode(['success' => false, 'message' => 'الكود غير صالح أو منتهي الصلاحية.']); exit;
+    public function quote(): void {
+        $this->price(false);
     }
 
-    if ($coupon['target_type'] === 'specific_product') {
-        $targetId = (int)$coupon['target_product_id'];
-        $foundInCart = false;
-        
-        if (is_array($cartIds)) {
-            foreach ($cartIds as $cartId) {
-                if ((int)$cartId === $targetId) {
-                    $foundInCart = true;
-                    break;
-                }
+    private function price(bool $validateCoupon): void {
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        $couponsEnabled = Setting::isFeatureEnabled('coupons');
+        if ($validateCoupon && !$couponsEnabled) {
+            $this->respond(403, 'plan_feature_unavailable');
+            return;
+        }
+        $raw = file_get_contents('php://input', false, null, 0, 8193);
+        $data = is_string($raw) && strlen($raw) <= 8192 ? json_decode($raw, true, 12) : null;
+        $rows = $data['items'] ?? null;
+        if ($rows === null && is_array($data['cart_ids'] ?? null)) {
+            $rows = array_map(static fn(mixed $id): array => ['id' => $id, 'quantity' => 1], $data['cart_ids']);
+        }
+        $cart = OrderPricing::cartItems($rows);
+        $method = $data['payment_method'] ?? 'cod';
+        $code = $validateCoupon ? ($data['code'] ?? null) : null;
+        if ($cart === null || !is_string($method)) {
+            $this->respond(422, 'checkout_invalid_fields');
+            return;
+        }
+
+        try {
+            if ($code !== null && $code !== '' && !SecurityBudget::consume('coupon-probe', RequestContext::clientIp(), 35, 300)) {
+                $this->respond(429, 'checkout_retry');
+                return;
             }
-        }
-        
-        if (!$foundInCart) {
-            echo json_encode(['success' => false, 'message' => 'هذا الكود مخصص لمنتج غير موجود في عربة التسوق الخاصة بك.']); exit;
+            $db = Database::getInstance()->getConnection();
+            $shipping = OrderPricing::shippingRules($db, $method, (new Setting())->getSettings(), $data['shipping_zone_id'] ?? null);
+            $userId = (int)Session::get('user_id');
+            $reservations = $userId > 0 ? (new Order())->pendingPaymentReservations($userId) : [];
+            $branchId = (new Branch($db))->checkoutId($data['branch_id'] ?? null);
+            $quote = OrderPricing::quote($db, $couponsEnabled ? new Coupon() : null, $cart, $code, $shipping, $branchId, false, $reservations);
+            $quote['currency'] = $method === 'cod' ? Setting::getCurrency() : Payment::CURRENCY;
+            $quote['payment_method'] = $method;
+            $quote['branch_id'] = $branchId;
+            $reason = $quote['reason'];
+            $this->respond($reason === null ? 200 : 422, OrderPricing::COUPON_ERRORS[$reason] ?? ($quote['coupon'] ? 'coupon_applied' : null), $quote);
+        } catch (DomainException $error) {
+            $this->respond(422, $error->getMessage());
+        } catch (Throwable $error) {
+            error_log('Cart pricing failed: ' . $error->getMessage());
+            $this->respond(503, 'checkout_unavailable');
         }
     }
 
-    echo json_encode([
-        'success' => true,
-        'coupon' => [
-            'code' => $coupon['code'],
-            'discount_type' => $coupon['discount_type'],
-            'discount_value' => floatval($coupon['discount_value']),
-            'target_type' => $coupon['target_type'],
-            'target_product_id' => $coupon['target_product_id']
-        ],
-        'message' => 'تم تطبيق الكود بنجاح!'
-    ]);
-    exit;
+    private function respond(int $status, ?string $message, ?array $quote = null): void {
+        http_response_code($status);
+        echo json_encode([
+            'success' => $status === 200,
+            'reason' => $quote['reason'] ?? (in_array($message, ['branch_invalid', 'checkout_branch_stock_unavailable', 'shipping_zone_invalid'], true) ? $message : null),
+            'message' => $message === null ? null : lang($message),
+            'coupon' => $quote['coupon'] ?? null,
+            'quote' => $quote,
+        ], JSON_INVALID_UTF8_SUBSTITUTE);
+    }
 }
-}
-?>

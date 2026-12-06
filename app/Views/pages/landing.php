@@ -1,19 +1,29 @@
 <?php
 $currentLang = $_SESSION['lang'] ?? 'ar';
 $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
+$storeName = htmlspecialchars(Setting::getStoreName($currentLang), ENT_QUOTES, 'UTF-8');
+$landingBrandColor = Setting::getPrimaryColor();
 ?>
 <!DOCTYPE html>
 <html lang="<?= $currentLang ?>" dir="<?= $pageDir ?>">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title><?= lang('lp_meta_title') ?></title>
+<?php Seo::render(); ?>
+<link rel="icon" href="<?= htmlspecialchars(Setting::getFaviconUrl(), ENT_QUOTES, 'UTF-8') ?>">
+<link rel="stylesheet" href="<?= Asset::url('/css/all.min.css') ?>">
+<link rel="stylesheet" href="<?= Asset::url('/css/cairo.css') ?>">
+<?php require APP_DIR . '/Views/partials/storefront_head.php'; ?>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
+:root { --main-color: <?= htmlspecialchars($landingBrandColor, ENT_QUOTES, 'UTF-8') ?>; }
 .lp-root {
   --lp-blue: #2563eb;
+  <?php if (strcasecmp($landingBrandColor, '#1a8fb8') !== 0): ?>
+  --lp-blue: color-mix(in srgb, var(--main-color) 42%, #000);
+  <?php endif; ?>
   --lp-blue-600: #1d4ed8;
   --lp-blue-400: #60a5fa;
   --lp-blue-100: #dbeafe;
@@ -43,7 +53,7 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
 .lp-root *, .lp-root *::before, .lp-root *::after { box-sizing: border-box; }
 .lp-root h1, .lp-root h2, .lp-root h3, .lp-root p, .lp-root ul { margin: 0; padding: 0; }
 .lp-root ul { list-style: none; }
-.lp-root a { color: inherit; text-decoration: none; }
+:where(.lp-root) a { color: inherit; text-decoration: none; }
 .lp-root svg { display: block; flex-shrink: 0; }
 
 .lp-container {
@@ -157,14 +167,16 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
   inline-size: 38px;
   block-size: 38px;
   border-radius: 11px;
-  background: linear-gradient(135deg, var(--lp-blue), var(--lp-blue-600));
-  display: grid;
-  place-items: center;
-  color: var(--lp-white);
-  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.35);
+  background: #fff;
+  border: 1px solid var(--main-color);
+  object-fit: contain;
+  flex-shrink: 0;
+  box-shadow: var(--lp-shadow-sm);
 }
 .lp-nav { display: flex; align-items: center; gap: 6px; }
-.lp-nav a {
+.lp-nav .inline-security-action { margin: 0; }
+.lp-nav .inline-security-action button { border: 0; background: transparent; font: inherit; cursor: pointer; }
+.lp-nav :is(a, .inline-security-action button) {
   padding-block: 8px;
   padding-inline: 14px;
   border-radius: 10px;
@@ -173,7 +185,7 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
   color: var(--lp-text);
   transition: background 0.2s ease, color 0.2s ease;
 }
-.lp-nav a:hover { background: var(--lp-blue-50); color: var(--lp-blue-600); }
+.lp-nav :is(a, .inline-security-action button):hover { background: var(--lp-blue-50); color: var(--lp-blue-600); }
 
 .lp-hero {
   position: relative;
@@ -219,19 +231,9 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
   background-clip: text;
   color: transparent;
 }
+.lp-hero-copy { overflow-wrap: anywhere; }
 .lp-hero-text { font-size: clamp(1.02rem, 1.7vw, 1.2rem); color: var(--lp-muted); max-inline-size: 560px; }
 .lp-hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-block-start: 32px; }
-.lp-hero-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: clamp(20px, 4vw, 44px);
-  margin-block-start: 44px;
-  padding-block-start: 28px;
-  border-block-start: 1px solid var(--lp-line);
-}
-.lp-stat strong { display: block; font-size: clamp(1.5rem, 3vw, 2rem); font-weight: 800; color: var(--lp-ink); line-height: 1.1; font-family: "Inter", "Cairo", sans-serif; }
-.lp-stat span { font-size: 0.9rem; color: var(--lp-muted); font-weight: 600; }
-
 .lp-stage { position: relative; block-size: clamp(380px, 46vw, 560px); }
 .lp-stage-glow {
   position: absolute;
@@ -379,8 +381,6 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
 .lp-chip-ico { inline-size: 34px; block-size: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--lp-blue-50); color: var(--lp-blue); }
 .lp-chip-ico--g { background: #dcfce7; color: var(--lp-green); }
 .lp-chip-ico--a { background: #fef3c7; color: var(--lp-amber); }
-.lp-chip--1 { inset-inline-start: -2%; inset-block-start: 8%; }
-.lp-chip--2 { inset-inline-end: -2%; inset-block-start: 52%; }
 .lp-chip--3 { inset-inline-start: 24%; inset-block-end: -2%; }
 
 .lp-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
@@ -419,106 +419,6 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
 .lp-card:hover .lp-card-ico { transform: scale(1.08) rotate(calc(var(--lp-flip) * -6deg)); background: var(--lp-blue); color: var(--lp-white); }
 .lp-card h3 { font-size: 1.25rem; font-weight: 800; color: var(--lp-ink); margin-block-end: 10px; }
 .lp-card p { color: var(--lp-muted); font-size: 0.98rem; }
-.lp-card-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 18px; }
-.lp-tag {
-  padding-block: 4px;
-  padding-inline: 12px;
-  border-radius: 999px;
-  background: var(--lp-bg);
-  border: 1px solid var(--lp-line);
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: var(--lp-text);
-}
-
-.lp-trustbar {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 14px 36px;
-  margin-block-start: 48px;
-  padding-block: 22px;
-  padding-inline: 28px;
-  border-radius: var(--lp-radius);
-  background: var(--lp-white);
-  border: 1px dashed var(--lp-blue-100);
-}
-.lp-trustbar span { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; color: var(--lp-ink); font-size: 0.95rem; }
-.lp-trustbar svg { color: var(--lp-green); }
-
-.lp-split { display: grid; grid-template-columns: 1fr 1.05fr; align-items: center; gap: clamp(32px, 6vw, 80px); }
-.lp-checks { display: grid; gap: 16px; margin-block-start: 28px; }
-.lp-check {
-  display: flex;
-  gap: 16px;
-  align-items: flex-start;
-  padding: 18px;
-  border-radius: 16px;
-  background: var(--lp-white);
-  border: 1px solid var(--lp-line);
-  transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
-}
-.lp-check:hover { transform: translateX(calc(var(--lp-flip) * 8px)); border-color: var(--lp-blue-100); box-shadow: var(--lp-shadow-md); }
-.lp-check-ico { inline-size: 44px; block-size: 44px; border-radius: 12px; background: var(--lp-blue-50); color: var(--lp-blue); display: grid; place-items: center; }
-.lp-check h3 { font-size: 1.05rem; font-weight: 800; color: var(--lp-ink); margin-block-end: 2px; }
-.lp-check p { font-size: 0.93rem; color: var(--lp-muted); }
-
-.lp-panel {
-  position: relative;
-  padding: clamp(20px, 3vw, 32px);
-  border-radius: 28px;
-  background: linear-gradient(160deg, var(--lp-white), var(--lp-blue-50));
-  border: 1px solid var(--lp-blue-100);
-  box-shadow: var(--lp-shadow-lg);
-}
-.lp-panel-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-block-end: 20px; }
-.lp-live { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; color: var(--lp-ink); }
-.lp-live i { inline-size: 10px; block-size: 10px; border-radius: 50%; background: var(--lp-green); animation: lp-live 1.8s infinite; }
-.lp-badge-247 {
-  padding-block: 6px;
-  padding-inline: 14px;
-  border-radius: 999px;
-  background: var(--lp-blue);
-  color: var(--lp-white);
-  font-weight: 800;
-  font-size: 0.85rem;
-  font-family: "Inter", sans-serif;
-  letter-spacing: 0.02em;
-}
-.lp-reviews { display: grid; gap: 14px; }
-.lp-review {
-  background: var(--lp-white);
-  border: 1px solid var(--lp-line);
-  border-radius: 16px;
-  padding: 16px;
-  box-shadow: var(--lp-shadow-sm);
-  animation: lp-drift 6s ease-in-out infinite;
-}
-.lp-review:nth-child(2) { animation-delay: -2s; margin-inline-start: 24px; }
-.lp-review:nth-child(3) { animation-delay: -4s; }
-.lp-review-head { display: flex; align-items: center; gap: 12px; margin-block-end: 8px; }
-.lp-avatar { inline-size: 38px; block-size: 38px; border-radius: 50%; display: grid; place-items: center; color: var(--lp-white); font-weight: 800; background: linear-gradient(135deg, var(--lp-blue-400), var(--lp-blue-600)); }
-.lp-review-head b { display: block; color: var(--lp-ink); font-size: 0.95rem; line-height: 1.3; }
-.lp-review-head small { color: var(--lp-muted); font-weight: 600; font-size: 0.78rem; }
-.lp-stars { display: inline-flex; gap: 2px; color: var(--lp-amber); margin-inline-start: auto; }
-.lp-review p { font-size: 0.92rem; color: var(--lp-text); }
-.lp-reply {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-block-start: 10px;
-  padding-block: 8px;
-  padding-inline: 12px;
-  border-radius: 10px;
-  background: var(--lp-blue-50);
-  color: var(--lp-blue-600);
-  font-size: 0.82rem;
-  font-weight: 700;
-}
-.lp-panel-foot { display: flex; flex-wrap: wrap; gap: 10px; margin-block-start: 18px; }
-.lp-pill { display: inline-flex; align-items: center; gap: 6px; padding-block: 6px; padding-inline: 12px; border-radius: 999px; background: var(--lp-white); border: 1px solid var(--lp-line); font-size: 0.8rem; font-weight: 700; color: var(--lp-text); }
-.lp-pill svg { color: var(--lp-green); }
-
 .lp-store { display: grid; grid-template-columns: repeat(12, 1fr); gap: 20px; }
 .lp-tile {
   position: relative;
@@ -548,10 +448,8 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
   transition: transform 0.5s ease;
 }
 .lp-tile:hover::after { transform: scale(1.7); }
-.lp-tile--phones { grid-column: span 6; grid-row: span 2; background: linear-gradient(160deg, var(--lp-blue-50), var(--lp-white)); }
-.lp-tile--laptops { grid-column: span 6; }
-.lp-tile--acc { grid-column: span 3; }
-.lp-tile--fix { grid-column: span 3; }
+.lp-tile--category, .lp-tile--fix { grid-column: span 4; }
+.lp-tile--category { min-block-size: 0; overflow-wrap: anywhere; }
 .lp-tile--support { grid-column: span 12; flex-direction: row; align-items: center; justify-content: space-between; gap: 24px; min-block-size: 0; background: linear-gradient(135deg, var(--lp-blue), var(--lp-blue-600)); border-color: transparent; color: var(--lp-white); }
 .lp-tile--support::after { background: radial-gradient(circle, rgba(255, 255, 255, 0.22), transparent 70%); }
 .lp-tile--support h3, .lp-tile--support p, .lp-tile--support .lp-tile-kind { color: #ffffff !important; }
@@ -564,12 +462,6 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
 .lp-tile-link { display: inline-flex; align-items: center; gap: 8px; margin-block-start: 18px; font-weight: 800; color: var(--lp-blue-600); }
 .lp-tile-link svg { transition: transform 0.25s ease; transform: scaleX(var(--lp-flip)); }
 .lp-tile:hover .lp-tile-link svg { transform: scaleX(var(--lp-flip)) translateX(6px); }
-.lp-tile--phones .lp-mini-phones { position: absolute; inset-inline-end: 24px; inset-block-start: 24px; display: flex; gap: 12px; z-index: -1; }
-.lp-mini-phone { inline-size: 74px; aspect-ratio: 9 / 18; border-radius: 18px; background: var(--lp-ink); padding: 4px; box-shadow: var(--lp-shadow-md); animation: lp-float 6s ease-in-out infinite; }
-.lp-mini-phone:nth-child(2) { animation-delay: -2s; margin-block-start: 28px; }
-.lp-mini-phone i { display: block; inline-size: 100%; block-size: 100%; border-radius: 14px; background: linear-gradient(160deg, var(--lp-blue-400), var(--lp-blue-600)); }
-.lp-mini-phone:nth-child(2) i { background: linear-gradient(160deg, #e2e8f0, #94a3b8); }
-
 .lp-final { padding-block: clamp(56px, 8vw, 100px); }
 .lp-final-box {
   position: relative;
@@ -588,8 +480,6 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
 .lp-final-box::after { inline-size: 320px; block-size: 320px; inset-inline-end: -100px; inset-block-end: -140px; animation-delay: -3s; }
 .lp-final-box h2 { font-size: clamp(1.8rem, 4.4vw, 3.1rem); font-weight: 900; line-height: 1.3; margin-block-end: 16px; color: var(--lp-white); }
 .lp-final-box p { max-inline-size: 620px; margin-inline: auto; font-size: clamp(1rem, 1.6vw, 1.15rem); opacity: 0.92; margin-block-end: 34px; }
-.lp-final-points { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 28px; margin-block-start: 30px; font-weight: 700; font-size: 0.95rem; }
-.lp-final-points span { display: inline-flex; align-items: center; gap: 8px; }
 .lp-final-box .lp-btn--pulse::before { animation-name: lp-pulse-w; }
 
 .lp-footer { padding-block: 32px; border-block-start: 1px solid var(--lp-line); background: var(--lp-white); }
@@ -598,8 +488,6 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
 .lp-footer-links a:hover { color: var(--lp-blue-600); }
 
 .lp-js .lp-reveal { opacity: 0; transform: translateY(32px); transition: opacity 0.8s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1); transition-delay: var(--lp-d, 0ms); will-change: opacity, transform; }
-.lp-js .lp-reveal--start { transform: translateX(calc(var(--lp-flip) * -40px)); }
-.lp-js .lp-reveal--end { transform: translateX(calc(var(--lp-flip) * 40px)); }
 .lp-js .lp-reveal--zoom { transform: scale(0.92); }
 .lp-js .lp-reveal.lp-in { opacity: 1; transform: none; }
 
@@ -630,36 +518,29 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
   70% { box-shadow: 0 0 0 8px rgba(37, 99, 235, 0); }
   100% { box-shadow: 0 0 0 0 rgba(37, 99, 235, 0); }
 }
-@keyframes lp-live {
-  0% { box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.55); }
-  70% { box-shadow: 0 0 0 9px rgba(22, 163, 74, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(22, 163, 74, 0); }
-}
+
 @keyframes lp-spin {
   to { transform: rotate(360deg); }
 }
 
 @media (max-width: 1024px) {
-  .lp-hero-grid, .lp-split { grid-template-columns: 1fr; }
+  .lp-hero-grid { grid-template-columns: 1fr; }
   .lp-hero-copy { text-align: center; }
   .lp-hero-text { margin-inline: auto; }
-  .lp-hero-actions, .lp-hero-stats { justify-content: center; }
+  .lp-hero-actions { justify-content: center; }
   .lp-stage { max-inline-size: 620px; inline-size: 100%; margin-inline: auto; }
   .lp-grid-3 { grid-template-columns: 1fr 1fr; }
-  .lp-tile--phones { grid-column: span 12; grid-row: auto; }
-  .lp-tile--laptops { grid-column: span 12; }
-  .lp-tile--acc, .lp-tile--fix { grid-column: span 6; }
+  .lp-tile--category, .lp-tile--fix { grid-column: span 6; }
 }
 @media (max-width: 760px) {
   .lp-nav { display: none; }
   .lp-grid-3 { grid-template-columns: 1fr; }
-  .lp-tile--acc, .lp-tile--fix { grid-column: span 12; }
+  .lp-tile--fix { grid-column: span 12; }
+  .lp-tile--category { padding: 16px; }
+  .lp-tile--category h3 { font-size: 1.125rem; }
+  .lp-tile--category .lp-tile-link { margin-block-start: 8px; }
   .lp-tile--support { flex-direction: column; align-items: flex-start; }
-  .lp-chip--2 { inset-inline-end: 0; }
-  .lp-chip--1 { inset-inline-start: 0; }
   .lp-hero-actions .lp-btn { inline-size: 100%; }
-  .lp-review:nth-child(2) { margin-inline-start: 0; }
-  .lp-tile--phones .lp-mini-phones { opacity: 0.35; }
 }
 @media (prefers-reduced-motion: reduce) {
   .lp-root *, .lp-root *::before, .lp-root *::after { animation: none !important; transition: none !important; }
@@ -673,19 +554,16 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
   <header class="lp-header" id="lp-header">
     <div class="lp-container lp-header-inner">
       <a href="#lp-top" class="lp-brand" aria-label="<?= lang('lp_brand_home') ?>">
-        <span class="lp-brand-mark">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>
-        </span>
-        <span>MY Store</span>
+        <img class="lp-brand-mark" src="<?= htmlspecialchars(Setting::getLogoUrl(), ENT_QUOTES, 'UTF-8') ?>" alt="">
+        <span><?= $storeName ?></span>
       </a>
       <nav class="lp-nav" aria-label="<?= lang('lp_nav_main') ?>">
         <a href="#lp-trust"><?= lang('lp_nav_security') ?></a>
-        <a href="#lp-transparency"><?= lang('lp_nav_transparency') ?></a>
         <a href="#lp-store"><?= lang('lp_nav_store') ?></a>
         <?php if ($currentLang === 'ar'): ?>
-        <a href="/switch-lang?lang=en">English</a>
+        <?= CSRF::languageButton('en', 'English') ?>
         <?php else: ?>
-        <a href="/switch-lang?lang=ar"><?= lang('lp_lang_ar') ?></a>
+        <?= CSRF::languageButton('ar', htmlspecialchars(lang('lp_lang_ar'))) ?>
         <?php endif; ?>
       </nav>
       <a href="/store" class="lp-btn lp-btn--primary lp-btn--sm"><?= lang('lp_header_cta') ?></a>
@@ -697,20 +575,15 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
     <section class="lp-hero">
       <div class="lp-container lp-hero-grid">
         <div class="lp-hero-copy">
-          <span class="lp-eyebrow lp-reveal"><i class="lp-eyebrow-dot"></i><?= lang('lp_hero_eyebrow') ?></span>
-          <h1 class="lp-hero-title lp-reveal" style="--lp-d:100ms"><?= lang('lp_hero_title_a') ?> <span><?= lang('lp_hero_title_em') ?></span> <?= lang('lp_hero_title_b') ?></h1>
-          <p class="lp-hero-text lp-reveal" style="--lp-d:200ms"><?= lang('lp_hero_text') ?></p>
+          <span class="lp-eyebrow lp-reveal"><i class="lp-eyebrow-dot"></i><?= htmlspecialchars(Setting::getHeroText('landing', 'eyebrow'), ENT_QUOTES, 'UTF-8') ?></span>
+          <h1 class="lp-hero-title lp-reveal" style="--lp-d:100ms"><?= htmlspecialchars(Setting::getHeroText('landing', 'title_start'), ENT_QUOTES, 'UTF-8') ?> <span><?= htmlspecialchars(Setting::getHeroText('landing', 'title_highlight'), ENT_QUOTES, 'UTF-8') ?></span> <?= htmlspecialchars(Setting::getHeroText('landing', 'title_end'), ENT_QUOTES, 'UTF-8') ?></h1>
+          <p class="lp-hero-text lp-reveal" style="--lp-d:200ms"><?= nl2br(htmlspecialchars(Setting::getHeroText('landing', 'description'), ENT_QUOTES, 'UTF-8'), false) ?></p>
           <div class="lp-hero-actions lp-reveal" style="--lp-d:300ms">
             <a href="/store" class="lp-btn lp-btn--primary lp-btn--pulse lp-btn--lg">
               <span><?= lang('lp_hero_cta') ?></span>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
             </a>
             <a href="#lp-trust" class="lp-btn lp-btn--ghost lp-btn--lg"><?= lang('lp_hero_ghost') ?></a>
-          </div>
-          <div class="lp-hero-stats lp-reveal" style="--lp-d:400ms">
-            <div class="lp-stat"><strong><span data-lp-count="50000">0</span>+</strong><span><?= lang('lp_stat_customers') ?></span></div>
-            <div class="lp-stat"><strong><span data-lp-count="4.9" data-lp-decimals="1">0</span>/5</strong><span><?= lang('lp_stat_rating') ?></span></div>
-            <div class="lp-stat"><strong>24/7</strong><span><?= lang('lp_stat_support') ?></span></div>
           </div>
         </div>
 
@@ -742,18 +615,6 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
             <div class="lp-buds-case"></div>
           </div>
 
-          <div class="lp-chip lp-chip--1 lp-float lp-float--c" style="position:absolute">
-            <span class="lp-chip-ico lp-chip-ico--g"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg></span>
-            <span><?= lang('lp_chip_secure') ?><small><?= lang('lp_chip_secure_sub') ?></small></span>
-          </div>
-          <div class="lp-chip lp-chip--2 lp-float lp-float--d" style="position:absolute">
-            <span class="lp-chip-ico lp-chip-ico--a"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9L12 2Z"/></svg></span>
-            <span>+12,000 <?= lang('lp_chip_reviews') ?><small><?= lang('lp_chip_reviews_sub') ?></small></span>
-          </div>
-          <div class="lp-chip lp-chip--3 lp-float" style="position:absolute">
-            <span class="lp-chip-ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
-            <span><?= lang('lp_chip_admin') ?><small><?= lang('lp_chip_admin_sub') ?></small></span>
-          </div>
         </div>
       </div>
     </section>
@@ -773,7 +634,7 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
             </div>
             <h3><?= lang('lp_card1_title') ?></h3>
             <p><?= lang('lp_card1_text') ?></p>
-            <div class="lp-card-tags"><span class="lp-tag"><?= lang('lp_tag_ssl') ?></span><span class="lp-tag"><?= lang('lp_tag_multipay') ?></span><span class="lp-tag"><?= lang('lp_tag_fraud') ?></span></div>
+            <a href="/contact" class="lp-tile-link"><?= lang('contact_us') ?></a>
           </article>
 
           <article class="lp-card lp-reveal" style="--lp-d:120ms">
@@ -782,7 +643,7 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
             </div>
             <h3><?= lang('lp_card2_title') ?></h3>
             <p><?= lang('lp_card2_text') ?></p>
-            <div class="lp-card-tags"><span class="lp-tag"><?= lang('lp_tag_returns') ?></span><span class="lp-tag"><?= lang('lp_tag_genuine') ?></span><span class="lp-tag"><?= lang('lp_tag_disputes') ?></span></div>
+            <a href="/terms" class="lp-tile-link"><?= lang('lp_footer_terms') ?></a>
           </article>
 
           <article class="lp-card lp-reveal" style="--lp-d:240ms">
@@ -791,89 +652,10 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
             </div>
             <h3><?= lang('lp_card3_title') ?></h3>
             <p><?= lang('lp_card3_text') ?></p>
-            <div class="lp-card-tags"><span class="lp-tag"><?= lang('lp_tag_privacy') ?></span><span class="lp-tag"><?= lang('lp_tag_backup') ?></span><span class="lp-tag"><?= lang('lp_tag_control') ?></span></div>
+            <a href="/privacy" class="lp-tile-link"><?= lang('lp_footer_privacy') ?></a>
           </article>
         </div>
 
-        <div class="lp-trustbar lp-reveal">
-          <span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/></svg><?= lang('lp_trustbar_genuine') ?></span>
-          <span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/></svg><?= lang('lp_trustbar_shipping') ?></span>
-          <span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/></svg><?= lang('lp_trustbar_refund') ?></span>
-          <span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/></svg><?= lang('lp_trustbar_review') ?></span>
-        </div>
-      </div>
-    </section>
-
-    <section class="lp-section lp-section--alt" id="lp-transparency">
-      <div class="lp-container lp-split">
-        <div>
-          <span class="lp-eyebrow lp-reveal"><i class="lp-eyebrow-dot"></i><?= lang('lp_trans_eyebrow') ?></span>
-          <h2 class="lp-title lp-reveal" style="--lp-d:100ms"><?= lang('lp_trans_title_a') ?> <em><?= lang('lp_trans_title_em') ?></em></h2>
-          <p class="lp-lead lp-reveal" style="--lp-d:200ms"><?= lang('lp_trans_lead') ?></p>
-
-          <div class="lp-checks">
-            <div class="lp-check lp-reveal lp-reveal--start" style="--lp-d:100ms">
-              <span class="lp-check-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
-              <div><h3><?= lang('lp_check1_title') ?></h3><p><?= lang('lp_check1_text') ?></p></div>
-            </div>
-            <div class="lp-check lp-reveal lp-reveal--start" style="--lp-d:200ms">
-              <span class="lp-check-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9L12 2Z"/></svg></span>
-              <div><h3><?= lang('lp_check2_title') ?></h3><p><?= lang('lp_check2_text') ?></p></div>
-            </div>
-            <div class="lp-check lp-reveal lp-reveal--start" style="--lp-d:300ms">
-              <span class="lp-check-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg></span>
-              <div><h3><?= lang('lp_check3_title') ?></h3><p><?= lang('lp_check3_text') ?></p></div>
-            </div>
-          </div>
-        </div>
-
-        <div class="lp-panel lp-reveal lp-reveal--end" style="--lp-d:150ms">
-          <div class="lp-panel-top">
-            <span class="lp-live"><i></i><?= lang('lp_panel_live') ?></span>
-            <span class="lp-badge-247">24/7</span>
-          </div>
-          <div class="lp-reviews">
-            <div class="lp-review">
-              <div class="lp-review-head">
-                <span class="lp-avatar"><?= lang('lp_review1_initial') ?></span>
-                <div><b><?= lang('lp_review1_name') ?></b><small><?= lang('lp_review1_product') ?> · <?= lang('lp_verified_order') ?></small></div>
-                <span class="lp-stars" aria-label="<?= lang('lp_stars_5') ?>">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9L12 2Z"/></svg><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9L12 2Z"/></svg><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9L12 2Z"/></svg><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9L12 2Z"/></svg><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9L12 2Z"/></svg>
-                </span>
-              </div>
-              <p><?= lang('lp_review1_text') ?></p>
-              <div class="lp-reply"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg><?= lang('lp_admin_reply') ?> <?= lang('lp_review1_reply') ?></div>
-            </div>
-
-            <div class="lp-review">
-              <div class="lp-review-head">
-                <span class="lp-avatar"><?= lang('lp_review2_initial') ?></span>
-                <div><b><?= lang('lp_review2_name') ?></b><small><?= lang('lp_review2_product') ?> · <?= lang('lp_verified_order') ?></small></div>
-                <span class="lp-stars" aria-label="<?= lang('lp_stars_5') ?>">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9L12 2Z"/></svg><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9L12 2Z"/></svg><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9L12 2Z"/></svg><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9L12 2Z"/></svg>
-                </span>
-              </div>
-              <p><?= lang('lp_review2_text') ?></p>
-              <div class="lp-reply"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg><?= lang('lp_admin_reply') ?> <?= lang('lp_review2_reply') ?></div>
-            </div>
-
-            <div class="lp-review">
-              <div class="lp-review-head">
-                <span class="lp-avatar"><?= lang('lp_review3_initial') ?></span>
-                <div><b><?= lang('lp_review3_name') ?></b><small><?= lang('lp_review3_product') ?> · <?= lang('lp_verified_order') ?></small></div>
-                <span class="lp-stars" aria-label="<?= lang('lp_stars_5') ?>">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9L12 2Z"/></svg><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9L12 2Z"/></svg><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9L12 2Z"/></svg><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9L12 2Z"/></svg><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2 3 6.5 7 .9-5.1 4.9 1.3 7L12 17.8 5.8 21.3l1.3-7L2 9.4l7-.9L12 2Z"/></svg>
-                </span>
-              </div>
-              <p><?= lang('lp_review3_text') ?></p>
-            </div>
-          </div>
-          <div class="lp-panel-foot">
-            <span class="lp-pill"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><?= lang('lp_pill_verified') ?></span>
-            <span class="lp-pill"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><?= lang('lp_pill_replies') ?></span>
-            <span class="lp-pill"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><?= lang('lp_pill_noedit') ?></span>
-          </div>
-        </div>
       </div>
     </section>
 
@@ -881,51 +663,23 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
       <div class="lp-container">
         <div class="lp-head">
           <span class="lp-eyebrow lp-reveal"><i class="lp-eyebrow-dot"></i><?= lang('lp_store_eyebrow') ?></span>
-          <h2 class="lp-title lp-reveal" style="--lp-d:100ms"><?= lang('lp_store_title_a') ?> <em><?= lang('lp_store_title_em') ?></em> <?= lang('lp_store_title_b') ?></h2>
+          <h2 class="lp-title lp-reveal" style="--lp-d:100ms"><?= lang('lp_store_title_a') ?> <em><?= lang('lp_store_title_em') ?></em></h2>
           <p class="lp-lead lp-reveal" style="--lp-d:200ms"><?= lang('lp_store_lead') ?></p>
         </div>
 
         <div class="lp-store">
-          <a href="/store" class="lp-tile lp-tile--phones lp-reveal">
-            <div class="lp-mini-phones" aria-hidden="true">
-              <div class="lp-mini-phone"><i></i></div>
-              <div class="lp-mini-phone"><i></i></div>
-            </div>
-            <div>
-              <span class="lp-tile-ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg></span>
-            </div>
-            <div>
-              <span class="lp-tile-kind"><?= lang('lp_tile_products') ?></span>
-              <h3><?= lang('lp_tile_phones') ?></h3>
-              <p><?= lang('lp_tile_phones_text') ?></p>
-              <span class="lp-tile-link"><?= lang('lp_tile_phones_link') ?> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></span>
-            </div>
-          </a>
+          <?php foreach ($categories as $landingCategory): ?>
+            <a href="/products?category=<?= rawurlencode($landingCategory['slug']) ?>" class="lp-tile lp-tile--category lp-reveal">
+              <span class="lp-tile-ico"><i class="<?= htmlspecialchars($landingCategory['icon'] ?: Category::DEFAULT_ICON) ?>" aria-hidden="true"></i></span>
+              <div>
+                <h3><?= htmlspecialchars(Category::getLocalizedName($landingCategory)) ?></h3>
+                <span class="lp-tile-link"><?= lang('category_browse') ?> <i class="fa-solid fa-arrow-<?= $pageDir === 'rtl' ? 'left' : 'right' ?>" aria-hidden="true"></i></span>
+              </div>
+            </a>
+          <?php endforeach; ?>
 
-          <a href="/store" class="lp-tile lp-tile--laptops lp-reveal" style="--lp-d:120ms">
-            <div>
-              <span class="lp-tile-ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg></span>
-            </div>
-            <div>
-              <span class="lp-tile-kind"><?= lang('lp_tile_products') ?></span>
-              <h3><?= lang('lp_tile_laptops') ?></h3>
-              <p><?= lang('lp_tile_laptops_text') ?></p>
-              <span class="lp-tile-link"><?= lang('lp_tile_laptops_link') ?> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></span>
-            </div>
-          </a>
-
-          <a href="/store" class="lp-tile lp-tile--acc lp-reveal" style="--lp-d:200ms">
-            <div>
-              <span class="lp-tile-ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="2" y="14" width="5" height="7" rx="2"/><rect x="17" y="14" width="5" height="7" rx="2"/></svg></span>
-            </div>
-            <div>
-              <span class="lp-tile-kind"><?= lang('lp_tile_products') ?></span>
-              <h3><?= lang('lp_tile_acc') ?></h3>
-              <p><?= lang('lp_tile_acc_text') ?></p>
-            </div>
-          </a>
-
-          <a href="/store" class="lp-tile lp-tile--fix lp-reveal" style="--lp-d:280ms">
+          <?php if (Setting::isFeatureEnabled('services')): ?>
+          <a href="/services" class="lp-tile lp-tile--fix lp-reveal" style="--lp-d:280ms">
             <div>
               <span class="lp-tile-ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.4 2.4-2.6-.6-.6-2.6 2.6-2.2Z"/></svg></span>
             </div>
@@ -935,6 +689,7 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
               <p><?= lang('lp_tile_repair_text') ?></p>
             </div>
           </a>
+          <?php endif; ?>
 
           <div class="lp-tile lp-tile--support lp-reveal" style="--lp-d:100ms">
             <div style="display:flex;gap:20px;align-items:center">
@@ -945,7 +700,7 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
                 <p><?= lang('lp_support_text') ?></p>
               </div>
             </div>
-            <a href="/store" class="lp-btn lp-btn--white lp-btn--sm"><?= lang('lp_contact_btn') ?></a>
+            <a href="/contact" class="lp-btn lp-btn--white lp-btn--sm"><?= lang('lp_contact_btn') ?></a>
           </div>
         </div>
       </div>
@@ -961,11 +716,6 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
             <span><?= lang('lp_final_cta') ?></span>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
           </a>
-          <div class="lp-final-points">
-            <span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><?= lang('lp_point_secure') ?></span>
-            <span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><?= lang('lp_point_rights') ?></span>
-            <span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg><?= lang('lp_point_support') ?></span>
-          </div>
         </div>
       </div>
     </section>
@@ -974,16 +724,18 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
 
   <footer class="lp-footer">
     <div class="lp-container lp-footer-inner">
-      <span>© 2026 MY Store. <?= lang('lp_footer_rights') ?></span>
+      <span>© 2026 <?= $storeName ?>. <?= lang('lp_footer_rights') ?></span>
       <div class="lp-footer-links">
-        <a href="#lp-trust"><?= lang('lp_footer_privacy') ?></a>
-        <a href="#lp-transparency"><?= lang('lp_footer_terms') ?></a>
-        <a href="#lp-store"><?= lang('lp_contact_btn') ?></a>
+        <a href="/privacy"><?= lang('lp_footer_privacy') ?></a>
+        <a href="/terms"><?= lang('lp_footer_terms') ?></a>
+        <a href="/contact"><?= lang('lp_contact_btn') ?></a>
       </div>
     </div>
   </footer>
+  <?php require APP_DIR . '/Views/partials/platform_credit.php'; ?>
 
 </div>
+<?php require APP_DIR . '/Views/partials/storefront_support.php'; ?>
 
 <script>
 (function () {
@@ -999,24 +751,7 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
   onScroll();
   window.addEventListener("scroll", onScroll, { passive: true });
 
-  var animateCount = function (el) {
-    var target = parseFloat(el.getAttribute("data-lp-count"));
-    var decimals = parseInt(el.getAttribute("data-lp-decimals") || "0", 10);
-    var duration = 1800;
-    var start = null;
-    var step = function (ts) {
-      if (start === null) start = ts;
-      var p = Math.min((ts - start) / duration, 1);
-      var eased = 1 - Math.pow(1 - p, 3);
-      var val = target * eased;
-      el.textContent = decimals ? val.toFixed(decimals) : Math.floor(val).toLocaleString("en-US");
-      if (p < 1) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  };
-
   var revealEls = root.querySelectorAll(".lp-reveal");
-  var counters = root.querySelectorAll("[data-lp-count]");
 
   if ("IntersectionObserver" in window) {
     var io = new IntersectionObserver(function (entries) {
@@ -1029,20 +764,8 @@ $pageDir = ($currentLang === 'en') ? 'ltr' : 'rtl';
     }, { threshold: 0.12, rootMargin: "0px 0px -6% 0px" });
     revealEls.forEach(function (el) { io.observe(el); });
 
-    var co = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        if (entry.isIntersecting) {
-          animateCount(entry.target);
-          co.unobserve(entry.target);
-        }
-      });
-    }, { threshold: 0.6 });
-    counters.forEach(function (el) { co.observe(el); });
   } else {
     revealEls.forEach(function (el) { el.classList.add("lp-in"); });
-    counters.forEach(function (el) {
-      el.textContent = el.getAttribute("data-lp-count");
-    });
   }
 
   root.querySelectorAll(".lp-card").forEach(function (card) {

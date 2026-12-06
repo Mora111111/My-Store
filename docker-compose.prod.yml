@@ -1,0 +1,130 @@
+x-recovery-environment: &recovery-environment
+  DB_HOST: ${DB_HOST:-db}
+  DB_PORT: ${DB_PORT:-3306}
+  DB_NAME: ${DB_NAME:?Set DB_NAME}
+  DB_USER: ${DB_RUNTIME_USER:?Set DB_RUNTIME_USER}
+  DB_PASS: ${DB_RUNTIME_PASS:?Set DB_RUNTIME_PASS}
+  DB_RUNTIME_DDL: "false"
+  DB_SSL_CA: ${DB_SSL_CA:-}
+  BASE_URL: ${BASE_URL:-}
+  OWNER_EMAIL: ${OWNER_EMAIL:-}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-465}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASS: ${SMTP_PASS:-}
+  SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+  STORE_PLAN: ${STORE_PLAN:-pro}
+  PLAN_EXPIRES_AT: ${PLAN_EXPIRES_AT:-}
+  PLAN_GRACE_DAYS: ${PLAN_GRACE_DAYS:-3}
+  PLAN_SUSPEND_STOREFRONT: ${PLAN_SUSPEND_STOREFRONT:-false}
+  PLAN_RENEWAL_CONTACT: ${PLAN_RENEWAL_CONTACT:-}
+  PLAN_ALLOW: ${PLAN_ALLOW:-}
+  PLAN_DENY: ${PLAN_DENY:-}
+  DEMO_MODE: ${DEMO_MODE:-false}
+  DB_SSL_MODE: ${DB_SSL_MODE:-auto}
+
+services:
+  web:
+    build: .
+    image: ${APP_IMAGE:-managed-store:latest}
+    restart: unless-stopped
+    ports:
+      - target: 80
+        published: "${APP_PORT:-8080}"
+        host_ip: ${APP_BIND_HOST:-127.0.0.1}
+        protocol: tcp
+    environment:
+      <<: *recovery-environment
+      PLAN_MAX_PRODUCTS: ${PLAN_MAX_PRODUCTS:-}
+      PLAN_MAX_CATEGORIES: ${PLAN_MAX_CATEGORIES:-}
+      PLAN_MAX_ADMINS: ${PLAN_MAX_ADMINS:-}
+      PLAN_MAX_BRANCHES: ${PLAN_MAX_BRANCHES:-}
+      PLAN_PRICE_STARTER: ${PLAN_PRICE_STARTER:-}
+      PLAN_PRICE_GROWTH: ${PLAN_PRICE_GROWTH:-}
+      PLAN_PRICE_PRO: ${PLAN_PRICE_PRO:-}
+      PLAN_PRICE_CYCLE: ${PLAN_PRICE_CYCLE:-}
+      PLATFORM_NAME: ${PLATFORM_NAME:-}
+      PLATFORM_UPGRADE_URL: ${PLATFORM_UPGRADE_URL:-}
+      PLATFORM_UPGRADE_WHATSAPP: ${PLATFORM_UPGRADE_WHATSAPP:-}
+      PLATFORM_UPGRADE_EMAIL: ${PLATFORM_UPGRADE_EMAIL:-}
+      PLATFORM_UPGRADE_PHONE: ${PLATFORM_UPGRADE_PHONE:-}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-true}
+      ANALYTICS_KEY: ${ANALYTICS_KEY:?Set ANALYTICS_KEY}
+      ADMIN_OTP_SECRET: ${ADMIN_OTP_SECRET:-}
+      TURNSTILE_REQUIRED: ${TURNSTILE_REQUIRED:-true}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      PAYMOB_API_KEY: ${PAYMOB_API_KEY:-}
+      PAYMOB_CARD_INTEGRATION_ID: ${PAYMOB_CARD_INTEGRATION_ID:-}
+      PAYMOB_WALLET_INTEGRATION_ID: ${PAYMOB_WALLET_INTEGRATION_ID:-}
+      PAYMOB_IFRAME_ID: ${PAYMOB_IFRAME_ID:-}
+      PAYMOB_HMAC_SECRET: ${PAYMOB_HMAC_SECRET:-}
+      PAYMOB_TEST_MODE: ${PAYMOB_TEST_MODE:-false}
+      PAYMOB_SANDBOX_ALLOWED: ${PAYMOB_SANDBOX_ALLOWED:-}
+      PAYMOB_TEST_API_KEY: ${PAYMOB_TEST_API_KEY:-}
+      PAYMOB_TEST_HMAC_SECRET: ${PAYMOB_TEST_HMAC_SECRET:-}
+      PAYMOB_TEST_CARD_INTEGRATION_ID: ${PAYMOB_TEST_CARD_INTEGRATION_ID:-}
+      PAYMOB_TEST_WALLET_INTEGRATION_ID: ${PAYMOB_TEST_WALLET_INTEGRATION_ID:-}
+      PAYMOB_TEST_IFRAME_ID: ${PAYMOB_TEST_IFRAME_ID:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      IMGBB_API_KEY: ${IMGBB_API_KEY:-}
+      IMAGE_ALLOWED_HOSTS: ${IMAGE_ALLOWED_HOSTS:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      AI_MONTHLY_ADMIN_LIMIT: ${AI_MONTHLY_ADMIN_LIMIT:-500}
+      AI_DAILY_CHAT_LIMIT: ${AI_DAILY_CHAT_LIMIT:-2000}
+      BACKUP_DIR: ${BACKUP_DIR:-}
+      BACKUP_ALLOWED_ROOTS: ${BACKUP_ALLOWED_ROOTS:-}
+    volumes:
+      - uploads_data:/var/www/html/uploads
+      - backups_data:/var/backups/store
+    networks:
+      - egress
+      - database
+    depends_on:
+      db:
+        condition: service_healthy
+
+  recovery:
+    image: ${APP_IMAGE:-managed-store:latest}
+    command: ["php", "/var/www/html/scripts/send_password_resets.php", "--watch"]
+    user: www-data
+    restart: on-failure
+    environment: *recovery-environment
+    networks:
+      - egress
+      - database
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: mariadb:10.11
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${DB_NAME:?Set DB_NAME}
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./e-website.sql:/docker-entrypoint-initdb.d/e-website.sql:ro
+    networks:
+      - database
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - test "$$(MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mariadb --protocol=socket --user=root --database="$$MYSQL_DATABASE" --batch --skip-column-names --execute='SELECT id FROM settings WHERE id = 1')" = 1
+      interval: 5s
+      timeout: 4s
+      retries: 15
+      start_period: 30s
+
+networks:
+  egress:
+  database:
+    internal: true
+
+volumes:
+  uploads_data:
+  backups_data:
+  db_data:

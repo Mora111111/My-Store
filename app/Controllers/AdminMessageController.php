@@ -16,14 +16,14 @@ class AdminMessageController {
         $toast_type = $_SESSION['toast_type'] ?? '';
         unset($_SESSION['toast_msg'], $_SESSION['toast_type']);
         $pageIcon = 'fa-envelope';
-        $pageTitle = 'الرسائل';
+        $pageTitle = lang('menu_messages');
         require_once APP_DIR . '/Views/admin/layout_start.php';
         require_once APP_DIR . '/Views/admin/messages/index.php';
         require_once APP_DIR . '/Views/admin/layout_end.php';
     }
 public function reply(): void {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            // التحقق من أمان الطلب (CSRF)
+            DemoGuard::blockIfDemo(false, '/admin/messages');
             if (!isset($_POST['csrf_token']) || !CSRF::validate($_POST['csrf_token'])) {
                 $_SESSION['toast_msg'] = 'فشل التحقق من أمان الطلب.';
                 $_SESSION['toast_type'] = 'error';
@@ -83,7 +83,7 @@ public function reply(): void {
 
     public function delete(): void {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            // التحقق من أمان الطلب (CSRF)
+            DemoGuard::blockIfDemo(false, '/admin/messages');
             if (!isset($_POST['csrf_token']) || !CSRF::validate($_POST['csrf_token'])) {
                 $_SESSION['toast_msg'] = 'فشل التحقق من أمان الطلب.';
                 $_SESSION['toast_type'] = 'error';

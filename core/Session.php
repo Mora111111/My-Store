@@ -3,8 +3,79 @@ class Session {
     public static function set(string $key, $value): void { $_SESSION[$key] = $value; }
     public static function get(string $key) { return $_SESSION[$key] ?? null; }
     public static function remove(string $key): void { unset($_SESSION[$key]); }
-    public static function destroy(): void { session_unset(); session_destroy(); }
+    public static function start(): void {
+        ini_set('session.use_strict_mode', '1');
+        ini_set('session.use_only_cookies', '1');
+        session_set_cookie_params([
+            'lifetime' => 0,
+            'path' => '/',
+            'domain' => '',
+            'secure' => SESSION_COOKIE_SECURE || RequestContext::isHttps() || str_starts_with(BASE_URL, 'https://'),
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+        session_start();
+    }
+
+    public static function destroy(): void {
+        $cookie = session_get_cookie_params();
+        unset($cookie['lifetime']);
+        $cookie['expires'] = time() - 3600;
+        setcookie(session_name(), '', $cookie);
+        session_unset();
+        session_destroy();
+    }
     public static function isLoggedIn(): bool { return isset($_SESSION['user_id']); }
+
+    public static function authenticate(array $user): void {
+        if (!session_regenerate_id(true)) {
+            throw new RuntimeException('Could not rotate the authenticated session');
+        }
+        $_SESSION = [
+            'user_id' => (int)$user['id'],
+            'user_name' => $user['name'],
+            'user_email' => $user['email'],
+            'user_role' => $user['role'],
+            'admin_permissions' => $user['admin_permissions'],
+            'branch_id' => $user['branch_id'] ?? null,
+            'user_session_version' => (int)$user['session_version'],
+            'authenticated_at' => time(),
+            'authenticated_activity' => time(),
+            'lang' => in_array($user['preferred_lang'] ?? '', ['ar', 'en'], true) ? $user['preferred_lang'] : 'ar',
+        ];
+    }
+
+    public static function verifyIdentity(): bool {
+        if (!self::isLoggedIn() && !isset($_SESSION['user_role'])) {
+            return true;
+        }
+
+        $id = (int)($_SESSION['user_id'] ?? 0);
+        $user = $id > 0 ? (new User())->findById($id) : false;
+        $now = time();
+        $started = (int)($_SESSION['authenticated_at'] ?? 0);
+        $activity = (int)($_SESSION['authenticated_activity'] ?? 0);
+        if ($user && !$user['is_banned'] && $started + 43200 > $now && $activity + 1800 > $now
+            && in_array($user['role'], ['user', 'admin'], true)
+            && $user['role'] === ($_SESSION['user_role'] ?? null)
+            && (int)$user['session_version'] === ($_SESSION['user_session_version'] ?? null)) {
+            $_SESSION['authenticated_activity'] = $now;
+            $_SESSION['user_name'] = $user['name'];
+            $_SESSION['user_email'] = $user['email'];
+            $_SESSION['admin_permissions'] = $user['admin_permissions'];
+            $_SESSION['branch_id'] = $user['branch_id'] ?? null;
+            return true;
+        }
+
+        $locale = $_SESSION['lang'] ?? 'ar';
+        $_SESSION = ['lang' => in_array($locale, ['ar', 'en'], true) ? $locale : 'ar'];
+        if (!session_regenerate_id(true)) {
+            self::destroy();
+            return false;
+        }
+        self::set('login_error', lang($user && $user['is_banned'] ? 'account_banned_msg' : 'auth_session_expired'));
+        return false;
+    }
 
     private const UNKNOWN = 'غير محدد';
     private const GEO_USER_AGENT = 'MyStoreGeoResolver/1.0';
@@ -313,34 +384,20 @@ class Session {
         return true;
     }
 
-    private static function extractClientIp(): string {
-        $candidates = [];
-        foreach (['HTTP_CF_CONNECTING_IP', 'HTTP_TRUE_CLIENT_IP', 'HTTP_X_REAL_IP'] as $header) {
-            if (!empty($_SERVER[$header])) {
-                $candidates[] = trim((string)$_SERVER[$header]);
+    public static function analyticsKey(): ?string {
+        $id = session_id();
+        if ($id === '') {
+            return null;
+        }
+        $key = ANALYTICS_KEY;
+        if ($key === '') {
+            $key = self::get('analytics_salt');
+            if (!is_string($key)) {
+                $key = bin2hex(random_bytes(32));
+                self::set('analytics_salt', $key);
             }
         }
-        if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-            foreach (explode(',', (string)$_SERVER['HTTP_X_FORWARDED_FOR']) as $part) {
-                $candidates[] = trim($part);
-            }
-        }
-        if (!empty($_SERVER['REMOTE_ADDR'])) {
-            $candidates[] = trim((string)$_SERVER['REMOTE_ADDR']);
-        }
-        $fallback = '';
-        foreach ($candidates as $ip) {
-            if (!filter_var($ip, FILTER_VALIDATE_IP)) {
-                continue;
-            }
-            if (self::isPublicIp($ip)) {
-                return $ip;
-            }
-            if ($fallback === '') {
-                $fallback = $ip;
-            }
-        }
-        return $fallback;
+        return 'h1:' . hash_hmac('sha256', $id, $key);
     }
 
     private static function curlGet(string $url, int $connectMs = 1200, int $totalMs = 1800): ?string {
@@ -429,61 +486,7 @@ class Session {
             return self::normalizeLocation(self::UNKNOWN, '', '', '');
         }
 
-        $tierOne = self::fetchTierOne($ip);
-        $tierOneComplete = is_array($tierOne) && self::locationComplete($tierOne);
-
-        if (!$tierOneComplete || self::isGenericEgyptGateway($tierOne)) {
-            $tierTwo = self::fetchTierTwo($ip);
-            if (is_array($tierTwo)) {
-                $tierTwoRegion = trim((string)($tierTwo['region'] ?? ''));
-                $tierTwoUsable = ($tierTwoRegion !== '' && $tierTwoRegion !== self::UNKNOWN && !self::isGenericEgyptGateway($tierTwo));
-                if ($tierTwoUsable) {
-                    return $tierTwo;
-                }
-                if (!$tierOneComplete) {
-                    $tierTwoCountry = trim((string)($tierTwo['country'] ?? ''));
-                    if ($tierTwoCountry !== '' && $tierTwoCountry !== self::UNKNOWN) {
-                        return $tierTwo;
-                    }
-                }
-            }
-        }
-
-        if ($tierOneComplete) {
-            return $tierOne;
-        }
-
-        if (is_array($tierOne)) {
-            $tierOneCountry = trim((string)($tierOne['country'] ?? ''));
-            if ($tierOneCountry !== '' && $tierOneCountry !== self::UNKNOWN) {
-                return $tierOne;
-            }
-        }
-
-        $cloudflare = self::resolveCloudflareLocation();
-        if (is_array($cloudflare)) {
-            return $cloudflare;
-        }
-
-        return is_array($tierOne) ? $tierOne : self::normalizeLocation(self::UNKNOWN, '', '', '');
-    }
-
-    private static function fetchTierOne(string $ip): ?array {
-        $url = 'http://ip-api.com/json/' . rawurlencode($ip) . '?fields=status,country,countryCode,regionName,city&lang=ar';
-        $raw = self::curlGet($url, 1500, 2500);
-        if ($raw === null) {
-            return null;
-        }
-        $data = json_decode($raw, true);
-        if (!is_array($data) || ($data['status'] ?? '') !== 'success') {
-            return null;
-        }
-        return self::normalizeLocation(
-            (string)($data['country'] ?? ''),
-            (string)($data['countryCode'] ?? ''),
-            (string)($data['regionName'] ?? ''),
-            (string)($data['city'] ?? '')
-        );
+        return self::fetchTierTwo($ip) ?? self::normalizeLocation(self::UNKNOWN, '', '', '');
     }
 
     private static function fetchTierTwo(string $ip): ?array {
@@ -503,133 +506,43 @@ class Session {
         );
     }
 
-    private static function lookupCachedLocation($db, string $ip): ?array {
-        if ($ip === '' || $db === null) {
-            return null;
-        }
-        try {
-            $stmt = $db->prepare("SELECT country, country_code, region, city FROM online_users WHERE ip_address = ? AND country IS NOT NULL AND country != ? AND region IS NOT NULL AND region != '' AND region != ? LIMIT 1");
-            $stmt->execute([$ip, self::UNKNOWN, self::UNKNOWN]);
-            $row = $stmt->fetch(PDO::FETCH_ASSOC);
-            if (!$row) {
-                return null;
-            }
-            $cached = self::normalizeLocation(
-                (string)($row['country'] ?? ''),
-                (string)($row['country_code'] ?? ''),
-                (string)($row['region'] ?? ''),
-                (string)($row['city'] ?? '')
-            );
-            if (!self::locationComplete($cached)) {
-                return null;
-            }
-            return $cached;
-        } catch (Throwable $e) {
-            return null;
-        }
-    }
-
-    private static function resolveCloudflareLocation(): ?array {
-        $country = strtoupper(trim((string)($_SERVER['HTTP_CF_IPCOUNTRY'] ?? '')));
-        if ($country === '' || $country === 'XX' || $country === 'T1' || $country === 'UNKNOWN') {
-            return null;
-        }
-        $region = trim((string)($_SERVER['HTTP_CF_REGION'] ?? ''));
-        $city = trim((string)($_SERVER['HTTP_CF_IPCITY'] ?? ''));
-        return self::normalizeLocation('', $country, $region, $city);
-    }
 
     private static function getVisitorLocation(): array {
-        $ip = self::extractClientIp();
-        $ipKey = $ip !== '' ? $ip : 'local';
-
-        $cached = $_SESSION['visitor_location'] ?? null;
-        if (is_array($cached) && ($cached['ip'] ?? '') === $ipKey && self::locationComplete($cached)) {
+        $ip = RequestContext::clientIp();
+        $cached = self::get('visitor_location');
+        if (is_array($cached) && ($cached['ip'] ?? null) === $ip && ($cached['expires_at'] ?? 0) > time()) {
             return $cached;
         }
-
-        if ($ip === '') {
-            $resolved = self::normalizeLocation(self::UNKNOWN, '', '', '');
-        } else {
-            $db = null;
-            try {
-                $db = Database::getInstance()->getConnection();
-            } catch (Throwable $e) {
-            }
-
-            $fromOrder = null;
-            $userId = $_SESSION['user_id'] ?? null;
-            if ($userId !== null && is_numeric($userId)) {
-                $fromOrder = self::resolveFromOrderAddress($db, (int)$userId);
-            }
-
-            if ($fromOrder !== null) {
-                $resolved = $fromOrder;
-            } else {
-                $resolved = self::lookupCachedLocation($db, $ip);
-                if ($resolved === null) {
-                    $resolved = self::resolveProviders($ip, null);
-                }
-            }
-        }
-
-        if (!is_array($resolved)) {
-            $resolved = self::normalizeLocation(self::UNKNOWN, '', '', '');
-        }
-
-        $resolved['ip'] = $ipKey;
-        $resolved['precise'] = false;
-        $_SESSION['visitor_location'] = $resolved;
-
+        $resolved = self::resolveProviders($ip, self::get('user_id'));
+        $resolved['ip'] = $ip;
+        $resolved['expires_at'] = time() + 600;
+        self::set('visitor_location', $resolved);
         return $resolved;
     }
 
-    private static function ensureOnlineSchema(): void {
-        if (!empty($_SESSION['online_schema_ok'])) {
-            return;
-        }
-        try {
-            $db = Database::getInstance()->getConnection();
-            $db->exec("CREATE TABLE IF NOT EXISTS online_users (
-                session_id VARCHAR(255) NOT NULL,
-                user_id INT NULL,
-                user_name VARCHAR(255) NULL,
-                last_activity INT NOT NULL,
-                ip_address VARCHAR(64) NULL,
-                country VARCHAR(120) NULL,
-                country_code VARCHAR(10) NULL,
-                region VARCHAR(120) NULL,
-                city VARCHAR(120) NULL,
-                current_page VARCHAR(255) NULL,
-                device_type VARCHAR(30) NULL,
-                PRIMARY KEY (session_id)
-            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
-
-            $existing = [];
-            $columns = $db->query("SHOW COLUMNS FROM online_users");
-            if ($columns !== false) {
-                foreach ($columns->fetchAll(PDO::FETCH_ASSOC) as $column) {
-                    $existing[strtolower((string)($column['Field'] ?? ''))] = true;
-                }
-            }
-            $wanted = [
-                'user_id' => 'INT NULL',
-                'user_name' => 'VARCHAR(255) NULL',
-                'ip_address' => 'VARCHAR(64) NULL',
-                'country' => 'VARCHAR(120) NULL',
-                'country_code' => 'VARCHAR(10) NULL',
-                'region' => 'VARCHAR(120) NULL',
-                'city' => 'VARCHAR(120) NULL',
-                'current_page' => 'VARCHAR(255) NULL',
-                'device_type' => 'VARCHAR(30) NULL',
-            ];
-            foreach ($wanted as $column => $definition) {
-                if (!isset($existing[$column])) {
-                    $db->exec('ALTER TABLE online_users ADD COLUMN `' . $column . '` ' . $definition);
-                }
-            }
-            $_SESSION['online_schema_ok'] = true;
-        } catch (Throwable $e) {
+    public static function ensureOnlineSchema(): void {
+        $db = Database::getInstance()->getConnection();
+        Schema::table($db, 'online_users', "CREATE TABLE IF NOT EXISTS online_users (
+            session_id VARCHAR(255) NOT NULL PRIMARY KEY,
+            user_id INT NULL,
+            user_name VARCHAR(255) NULL,
+            last_activity INT NOT NULL,
+            ip_address VARCHAR(64) NULL,
+            country VARCHAR(120) NULL,
+            country_code VARCHAR(10) NULL,
+            region VARCHAR(120) NULL,
+            city VARCHAR(120) NULL,
+            current_page VARCHAR(255) NULL,
+            device_type VARCHAR(30) NULL,
+            CONSTRAINT chk_online_session_key CHECK (session_id REGEXP '^h1:[0-9a-f]{64}$'),
+            KEY idx_online_activity (last_activity)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+        if (Schema::allowsDdl()) {
+            Schema::columns($db, 'online_users', [
+                'user_id' => 'INT NULL', 'user_name' => 'VARCHAR(255) NULL', 'ip_address' => 'VARCHAR(64) NULL',
+                'country' => 'VARCHAR(120) NULL', 'country_code' => 'VARCHAR(10) NULL', 'region' => 'VARCHAR(120) NULL',
+                'city' => 'VARCHAR(120) NULL', 'current_page' => 'VARCHAR(255) NULL', 'device_type' => 'VARCHAR(30) NULL',
+            ]);
         }
     }
 
@@ -637,14 +550,12 @@ class Session {
         if (!self::isTrackableRequest()) {
             return;
         }
-        self::ensureOnlineSchema();
-
-        $sessionId = session_id();
+        $sessionId = self::analyticsKey();
         if (!$sessionId) {
             return;
         }
 
-        $ip = self::extractClientIp();
+        $ip = RequestContext::clientIp();
         if ($ip === '' || !filter_var($ip, FILTER_VALIDATE_IP)) {
             return;
         }
@@ -653,6 +564,7 @@ class Session {
         }
 
         try {
+            self::ensureOnlineSchema();
             $db = Database::getInstance()->getConnection();
             $time = time();
 
@@ -699,15 +611,8 @@ class Session {
                 $deviceType,
             ]);
 
-            if ($userId !== null) {
-                $dedupe = $db->prepare("DELETE FROM online_users WHERE session_id != ? AND (user_id = ? OR (user_id IS NULL AND ip_address = ?))");
-                $dedupe->execute([$sessionId, $userId, $ip]);
-            } else {
-                $dedupe = $db->prepare("DELETE FROM online_users WHERE session_id != ? AND user_id IS NULL AND ip_address = ? AND device_type = ?");
-                $dedupe->execute([$sessionId, $ip, $deviceType]);
-            }
 
-            $db->prepare("DELETE FROM online_users WHERE last_activity < ?")->execute([$time - self::OFFLINE_TTL]);
+            $db->prepare("DELETE FROM online_users WHERE last_activity < ? OR session_id NOT LIKE 'h1:%'")->execute([$time - self::OFFLINE_TTL]);
         } catch (Throwable $e) {
         }
     }
@@ -726,101 +631,46 @@ class Session {
 
         unset($_SESSION['geo_force_failures']);
 
-        try {
-            $db = Database::getInstance()->getConnection();
-            $stmt = $db->prepare("UPDATE online_users SET country = ?, country_code = ?, region = ?, city = ? WHERE ip_address = ? AND (region IS NULL OR region = '' OR region = ?)");
-            $stmt->execute([
-                $resolved['country'],
-                $resolved['country_code'],
-                $resolved['region'],
-                $resolved['city'],
-                $ip,
-                self::UNKNOWN,
-            ]);
-        } catch (Throwable $e) {
-        }
 
         return $resolved;
     }
 
-    public static function updatePreciseLocation(): void {
-        header('Content-Type: application/json; charset=utf-8');
-
-        $payload = json_decode((string)@file_get_contents('php://input'), true);
-        if (!is_array($payload)) {
-            http_response_code(400);
-            echo json_encode(['status' => 'error', 'message' => 'invalid_payload']);
-            return;
+    public static function saveVisitorLocation(array $payload): bool {
+        $key = self::analyticsKey();
+        if ($key === null) {
+            return false;
         }
-
-        $country = trim((string)($payload['country'] ?? ''));
-        $countryCode = trim((string)($payload['country_code'] ?? ''));
-        $region = trim((string)($payload['region'] ?? ''));
-        $city = trim((string)($payload['city'] ?? ''));
-        $latitude = isset($payload['lat']) ? (float)$payload['lat'] : null;
-        $longitude = isset($payload['lon']) ? (float)$payload['lon'] : null;
-
-        if ($country === '' && $countryCode === '' && $region === '' && $city === '') {
-            http_response_code(400);
-            echo json_encode(['status' => 'error', 'message' => 'empty_payload']);
-            return;
+        $parts = [];
+        foreach (['country', 'country_code', 'region', 'city'] as $field) {
+            $value = $payload[$field] ?? '';
+            if (!is_string($value) || strlen($value) > 480 || !preg_match('/^[^\p{Cc}<>]*$/uD', $value)) {
+                return false;
+            }
+            $parts[] = mb_substr(trim($value), 0, $field === 'country_code' ? 2 : 120);
         }
-
-        $clamp = static function (string $value): string {
-            return mb_substr(trim($value), 0, 120);
-        };
-
-        $norm = self::normalizeLocation($clamp($country), $clamp($countryCode), $clamp($region), $clamp($city));
-
-        if (trim((string)$norm['region']) === self::UNKNOWN || trim((string)$norm['region']) === '') {
-            echo json_encode(['status' => 'skipped']);
-            return;
+        $location = self::normalizeLocation(...$parts);
+        if (!self::locationComplete($location)) {
+            return false;
         }
-
-        $ip = self::extractClientIp();
-        if ($ip === '' || !filter_var($ip, FILTER_VALIDATE_IP)) {
-            $ip = 'local';
+        self::ensureOnlineSchema();
+        $db = Database::getInstance()->getConnection();
+        $stmt = $db->prepare('UPDATE online_users SET country = ?, country_code = ?, region = ?, city = ? WHERE session_id = ? AND last_activity >= ?');
+        $stmt->execute([$location['country'], $location['country_code'], $location['region'], $location['city'], $key, time() - self::OFFLINE_TTL]);
+        if ($stmt->rowCount() === 0) {
+            $active = $db->prepare('SELECT 1 FROM online_users WHERE session_id = ? AND last_activity >= ?');
+            $active->execute([$key, time() - self::OFFLINE_TTL]);
+            if (!$active->fetchColumn()) {
+                return false;
+            }
         }
-
-        $stored = $_SESSION['visitor_location'] ?? [];
-        if (!is_array($stored)) {
-            $stored = [];
-        }
-
-        $stored['ip'] = $ip;
-        $stored['country'] = $norm['country'];
-        $stored['country_code'] = $norm['country_code'];
-        $stored['region'] = $norm['region'];
-        $stored['city'] = $norm['city'];
-        $stored['precise'] = true;
-        $_SESSION['visitor_location'] = $stored;
-
-        try {
-            self::ensureOnlineSchema();
-            $db = Database::getInstance()->getConnection();
-            $update = $db->prepare("UPDATE online_users SET country = ?, country_code = ?, region = ?, city = ? WHERE session_id = ? OR ip_address = ?");
-            $update->execute([
-                $norm['country'],
-                $norm['country_code'],
-                $norm['region'],
-                $norm['city'],
-                (string)session_id(),
-                $ip,
-            ]);
-        } catch (Throwable $e) {
-        }
-
-        if ($latitude !== null && $longitude !== null) {
-            $_SESSION['visitor_coords'] = ['lat' => $latitude, 'lon' => $longitude];
-        }
-
-        echo json_encode(['status' => 'ok']);
+        self::set('visitor_location', $location + ['ip' => RequestContext::clientIp(), 'expires_at' => time() + 600]);
+        return true;
     }
 
     public static function getOnlineCount(): int {
         try {
             $db = Database::getInstance()->getConnection();
-            $stmt = $db->prepare("SELECT COUNT(*) FROM online_users WHERE last_activity >= ?");
+            $stmt = $db->prepare("SELECT COUNT(*) FROM online_users WHERE last_activity >= ? AND session_id LIKE 'h1:%'");
             $stmt->execute([time() - self::OFFLINE_TTL]);
             return (int)$stmt->fetchColumn();
         } catch (Throwable $e) {

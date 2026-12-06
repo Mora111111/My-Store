@@ -1,27 +1,115 @@
+x-recovery-environment: &recovery-environment
+  DB_HOST: ${DB_HOST:-db}
+  DB_PORT: ${DB_PORT:-3306}
+  DB_USER:
+  DB_PASS:
+  DB_RUNTIME_DDL: ${DB_RUNTIME_DDL:-true}
+  DB_NAME:
+  BASE_URL:
+  DB_SSL_CA:
+  OWNER_EMAIL:
+  SMTP_HOST:
+  SMTP_PORT:
+  SMTP_USER:
+  SMTP_PASS:
+  SMTP_FROM_EMAIL:
+  PLAN_EXPIRES_AT: ${PLAN_EXPIRES_AT:-}
+  PLAN_GRACE_DAYS: ${PLAN_GRACE_DAYS:-3}
+  PLAN_SUSPEND_STOREFRONT: ${PLAN_SUSPEND_STOREFRONT:-false}
+  PLAN_RENEWAL_CONTACT: ${PLAN_RENEWAL_CONTACT:-}
+  PLAN_ALLOW: ${PLAN_ALLOW:-}
+  PLAN_DENY: ${PLAN_DENY:-}
+  STORE_PLAN: ${STORE_PLAN:-pro}
+  DEMO_MODE:
+  DB_SSL_MODE: ${DB_SSL_MODE:-auto}
+
 services:
   web:
     build: .
     ports:
-      - "8080:80"
+      - "127.0.0.1:${DEV_APP_PORT:-8080}:80"
     environment:
-      - DB_HOST=db
-      - DB_USER=root
-      - DB_PASS=root
-      - DB_NAME=e-website
+      <<: *recovery-environment
+      PLAN_MAX_PRODUCTS: ${PLAN_MAX_PRODUCTS:-}
+      PLAN_MAX_CATEGORIES: ${PLAN_MAX_CATEGORIES:-}
+      PLAN_MAX_ADMINS: ${PLAN_MAX_ADMINS:-}
+      PLAN_MAX_BRANCHES: ${PLAN_MAX_BRANCHES:-}
+      PLATFORM_NAME: ${PLATFORM_NAME:-}
+      PLATFORM_UPGRADE_URL: ${PLATFORM_UPGRADE_URL:-}
+      PLATFORM_UPGRADE_WHATSAPP: ${PLATFORM_UPGRADE_WHATSAPP:-}
+      PLATFORM_UPGRADE_EMAIL: ${PLATFORM_UPGRADE_EMAIL:-}
+      PLATFORM_UPGRADE_PHONE: ${PLATFORM_UPGRADE_PHONE:-}
+      ADMIN_OTP_SECRET:
+      TURNSTILE_REQUIRED: ${TURNSTILE_REQUIRED:-true}
+      TURNSTILE_SITE_KEY:
+      TURNSTILE_SECRET_KEY:
+      PAYMOB_API_KEY:
+      PAYMOB_CARD_INTEGRATION_ID:
+      PAYMOB_WALLET_INTEGRATION_ID:
+      PAYMOB_IFRAME_ID:
+      PAYMOB_HMAC_SECRET:
+      PAYMOB_TEST_MODE:
+      PAYMOB_SANDBOX_ALLOWED:
+      PAYMOB_TEST_API_KEY:
+      PAYMOB_TEST_HMAC_SECRET:
+      PAYMOB_TEST_CARD_INTEGRATION_ID:
+      PAYMOB_TEST_WALLET_INTEGRATION_ID:
+      PAYMOB_TEST_IFRAME_ID:
+      TRUSTED_PROXY_IPS:
+      SESSION_COOKIE_SECURE:
+      ANALYTICS_KEY:
+      GOOGLE_CLIENT_ID:
+      GOOGLE_CLIENT_SECRET:
+      IMGBB_API_KEY:
+      IMAGE_ALLOWED_HOSTS:
+      BACKUP_DIR:
+      BACKUP_ALLOWED_ROOTS:
+      GEMINI_API_KEY:
+      AI_MONTHLY_ADMIN_LIMIT:
+      AI_DAILY_CHAT_LIMIT:
     volumes:
-      - .:/var/www/html
+      - .:/var/www/html:ro
+      - ./uploads:/var/www/html/uploads
+      - backups_data:/var/backups/store
     depends_on:
       - db
+  recovery:
+    build: .
+    command: ["php", "/var/www/html/scripts/send_password_resets.php", "--watch"]
+    user: www-data
+    restart: on-failure
+    environment: *recovery-environment
+    volumes:
+      - .:/var/www/html:ro
+    depends_on:
+      - db
+
   db:
     image: mariadb:10.4
     environment:
-      MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: e-website
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-}
+      MYSQL_DATABASE: ${DB_NAME:?Set DB_NAME}
+      MYSQL_USER: ${DB_USER:?Set DB_USER}
+      MYSQL_PASSWORD: ${DB_PASS:?Set DB_PASS}
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        if [ "$$MYSQL_USER" = root ]; then
+          if [ -z "$$MYSQL_ROOT_PASSWORD" ]; then
+            export MYSQL_ROOT_PASSWORD="$$MYSQL_PASSWORD"
+          fi
+          unset MYSQL_USER MYSQL_PASSWORD
+        fi
+        exec docker-entrypoint.sh "$$@"
+      - database-entrypoint
+    command: [mysqld]
     ports:
-      - "3306:3306"
+      - "127.0.0.1:${DEV_DB_PORT:-3306}:3306"
     volumes:
       - db_data:/var/lib/mysql
       - ./e-website.sql:/docker-entrypoint-initdb.d/e-website.sql
 
 volumes:
   db_data:
+  backups_data:

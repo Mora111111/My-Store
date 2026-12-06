@@ -78,12 +78,13 @@
                         $status = $row['status'] ?? 'قيد المراجعة';
                         $status_class = $status_map[$status] ?? 'status-pending';
                         $deliveryCode = Order::getVisibleDeliveryCode($row);
-                        $products_json = htmlspecialchars($row['products'] ?? '[]', ENT_QUOTES, 'UTF-8');
+                        $variantLabels = array_values(array_unique(array_filter(array_map(Order::variantLabel(...), Order::productItems($row)))));
                         $date = isset($row['created_at']) ? date('Y-m-d', strtotime($row['created_at'])) : '';
                     ?>
                     <tr>
                         <td>
                             <?= Order::renderOrderBadge((int)$row['id']) ?>
+                            <?php foreach ($variantLabels as $label): ?><small class="order-variant-label"><bdi><?= htmlspecialchars($label) ?></bdi></small><?php endforeach; ?>
                             <?php if ($deliveryCode !== ''): ?>
                                 <div style="margin-top:6px; font-size:12px;">
                                     <?= lang('delivery_code_label') ?> <?= Order::renderDeliveryCodeBadge($deliveryCode) ?>
@@ -91,10 +92,28 @@
                             <?php endif; ?>
                         </td>
                         <td><?php echo $date; ?></td>
-                        <td style="font-weight:bold;"><?php echo htmlspecialchars($row['total_price'] ?? '0'); ?> جنيه</td>
-                        <td><span class="status-badge <?php echo $status_class; ?>"><?php echo $status; ?></span></td>
+                        <td style="font-weight:bold;"><?php echo Money::formatNumber($row['total_price'] ?? 0); ?> جنيه</td>
                         <td>
+                            <span class="status-badge <?php echo $status_class; ?>"><?= htmlspecialchars(lang(Order::statusKey($status)), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></span>
+                            <?php foreach ($orderReturns[$row['id']]['requests'] ?? [] as $request): ?>
+                                <div class="order-return-status">
+                                    <span class="status-badge <?= match ($request['status']) {
+                                        'completed' => 'status-completed', 'rejected' => 'status-cancelled', default => 'status-pending',
+                                    } ?>"><?= lang('return_tab') ?> · <?= lang('return_status_' . $request['status']) ?></span>
+                                    <?php if ($request['admin_note'] !== null): ?>
+                                        <small><?= htmlspecialchars($request['admin_note'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></small>
+                                    <?php endif; ?>
+                                </div>
+                            <?php endforeach; ?>
+                        </td>
+                        <td>
+                            <?php if ($trackingPath = Order::trackingPath($row['tracking_token'] ?? null)): ?>
+                                <a href="<?= htmlspecialchars($trackingPath) ?>" class="btn-view"><?= htmlspecialchars(lang('order_tracking_title')) ?></a>
+                            <?php endif; ?>
                             <a href="/my-orders/invoice?id=<?php echo $row['id']; ?>" class="btn-view"><i class="fa-solid fa-file-invoice"></i> الفاتورة</a>                            
+                            <?php if (!empty($orderReturns[$row['id']]['items'])): ?>
+                                <button type="button" class="btn-view" data-return-open="return-order-<?= (int)$row['id'] ?>"><?= lang('return_request') ?></button>
+                            <?php endif; ?>
                             <?php if ($status === 'قيد المراجعة'): ?>
                                 <?php $isOnlineLocked = ($row['payment_method'] ?? 'cod') !== 'cod' || ($row['payment_status'] ?? 'pending') === 'paid'; ?>
                                 <?php if ($isOnlineLocked): ?>
@@ -124,6 +143,36 @@
             </tbody>
         </table>
       </div>
+      <?php foreach ($orderReturns as $orderId => $returnData): ?>
+        <?php if (empty($returnData['items'])) { continue; } ?>
+        <dialog id="return-order-<?= (int)$orderId ?>" class="order-return-dialog" aria-labelledby="return-title-<?= (int)$orderId ?>">
+          <form method="post" action="/my-orders/return" data-return-form data-quantity-error="<?= htmlspecialchars(lang('return_invalid_quantity'), ENT_QUOTES, 'UTF-8') ?>">
+            <h3 id="return-title-<?= (int)$orderId ?>"><?= lang('return_request') ?> <?= Order::renderOrderBadge((int)$orderId) ?></h3>
+            <?= CSRF::getField() ?>
+            <input type="hidden" name="order_id" value="<?= (int)$orderId ?>">
+            <?php foreach ($returnData['items'] as $item): ?>
+              <label class="order-return-line">
+                <span><?= htmlspecialchars(ReturnRequest::itemLabel($item), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></span>
+                <input type="number" name="quantities[<?= htmlspecialchars((string)$item['id'], ENT_QUOTES, 'UTF-8') ?>]"
+                  min="0" max="<?= (int)$item['remaining_qty'] ?>" step="1" value="0" inputmode="numeric" data-return-quantity>
+              </label>
+            <?php endforeach; ?>
+            <label><?= lang('return_type') ?>
+              <select name="request_type">
+                <?php foreach (ReturnRequest::TYPES as $type): ?>
+                  <option value="<?= $type ?>"><?= lang('return_type_' . $type) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </label>
+            <label><?= lang('return_reason') ?><textarea name="reason" maxlength="500" rows="3" required></textarea></label>
+            <div class="order-return-actions">
+              <button class="btn-view" type="submit"><?= lang('return_request') ?></button>
+              <button class="btn-hide-order" type="button" data-return-close><?= lang('pos_back') ?></button>
+            </div>
+          </form>
+        </dialog>
+      <?php endforeach; ?>
+      <?php if ($orderReturns): ?><script defer src="<?= Asset::url('/Js/returns.js') ?>"></script><?php endif; ?>
     </section>
 
     <section class="favorites-container container" style="margin-top: 40px; padding: 0 20px 80px;">
@@ -138,11 +187,11 @@
                     <button class="heart-action-btn" data-product-id="<?= $row['id'] ?>" style="position:absolute; top:10px; right:10px; background:transparent; border:none; cursor:pointer; font-size:1.5rem; color:#ff4757;">
                         <i class="fa-solid fa-heart"></i>
                     </button>
-                    <img src="<?= Product::getImageUrl($row['image_url']) ?>" alt="<?= htmlspecialchars($row['title']) ?>" style="width: 100%; max-height: 200px; object-fit: contain;">
+                    <img src="<?= htmlspecialchars(Product::getImageUrl($row['image_url']), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>" alt="<?= htmlspecialchars($row['title']) ?>" style="width: 100%; max-height: 200px; object-fit: contain;">
                     <div class="card_title_wrapper" style="margin: 10px 0;">
                       <h3 style="font-size: 1.1rem; margin: 0; position:relative; z-index:2;"><?= htmlspecialchars($row['title']) ?></h3>
                     </div>
-                    <p style="color: #ff4757; font-weight: bold; margin-bottom: 15px;"><?= htmlspecialchars($row['price']) ?>$</p>
+                    <p style="color: #ff4757; font-weight: bold; margin-bottom: 15px;"><?= Money::formatNumber($row['price']) ?>$</p>
                     <a href="/product?id=<?= $row['id'] ?>" style="display: inline-block; padding: 8px 15px; background: #333; color: #fff; text-decoration: none; border-radius: 4px;">عرض التفاصيل</a>
                 </div>
             <?php endforeach; ?>

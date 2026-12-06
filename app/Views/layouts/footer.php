@@ -1,20 +1,36 @@
 <?php
 $footerSettingModel = new Setting();
-$footerSettings =$footerSettingModel->getSettings();
+$footerSettings = $footerSettingModel->getSettings();
+$footerPhones = array_filter(array_map('trim', [$footerSettings['phone1'] ?? '', $footerSettings['phone2'] ?? '']));
+$footerEmail = filter_var(trim($footerSettings['email'] ?? ''), FILTER_VALIDATE_EMAIL);
+$footerAddress = trim(langField($footerSettings, 'address'));
+$footerSocial = trim($footerSettings['facebook_link'] ?? '');
+$footerAbout = Setting::isFeatureEnabled('about', $footerSettings) ? trim($footerSettings['about_text'] ?? '') : '';
+$defaultArabicAbout = 'نحن متجر على الإنترنت نقدم أفضل المنتجات ذات الجودة العالية والتسليم السريع';
+if ($footerAbout === '' || $footerAbout === $defaultArabicAbout) {
+    $footerAbout = lang('footer_about_text');
+}
+$storeLogo = Setting::getLogoUrl();
+$usesDefaultLogo = parse_url($storeLogo, PHP_URL_PATH) === '/' . Setting::DEFAULT_STORE_IMAGE;
+if (!filter_var($footerSocial, FILTER_VALIDATE_URL) || !in_array(strtolower((string)parse_url($footerSocial, PHP_URL_SCHEME)), ['http', 'https'], true)) {
+    $footerSocial = '';
+}
 ?>
-<div class="cart">
+<div class="cart" id="cart-drawer" inert>
   <h2 class="cart_title"><?= lang('cart_title') ?></h2>
   <div class="cart_content"></div>
+  <?php if (Setting::isFeatureEnabled('coupons')): ?>
   <div class="promo-code-section" id="promo-section" style="display: none; padding: 15px 20px; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; margin-bottom: 15px; background: #f8fafc;">
       <div style="display: flex; gap: 8px;">
-          <input type="text" id="promo_code_input" placeholder="<?= lang('have_promo_code') ?>" style="flex: 1; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; outline: none; font-family: inherit; font-size: 14px; text-transform: uppercase;">
-          <button id="apply_promo_btn" style="background: #0f172a; color: #fff; border: none; padding: 0 15px; border-radius: 6px; cursor: pointer; font-family: inherit; font-weight: bold; transition: 0.3s;"><?= lang('promo_apply') ?></button>
+          <input type="text" id="promo_code_input" placeholder="<?= lang('have_promo_code') ?>" style="flex: 1; min-width: 0; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; outline: none; font-family: inherit; font-size: 14px; text-transform: uppercase;">
+          <button type="button" id="apply_promo_btn" style="background: #0f172a; color: #fff; border: none; padding: 0 15px; border-radius: 6px; cursor: pointer; font-family: inherit; font-weight: bold; transition: 0.3s;"><?= lang('promo_apply') ?></button>
       </div>
-      <p id="promo_message" style="margin: 8px 0 0 0; font-size: 13px; font-weight: bold;"></p>
+      <p id="promo_message" role="status" style="margin: 8px 0 0 0; font-size: 13px; font-weight: bold;"></p>
   </div>
+  <?php endif; ?>
   <div class="total">
     <div class="total_title"><?= lang('total_title') ?></div>
-    <div class="total_price">0.00 <?= lang('currency_egp') ?></div>
+    <div class="total_price">0 <?= htmlspecialchars(lang('currency_egp'), ENT_QUOTES, 'UTF-8') ?></div>
   </div>
   <a href="/checkout" class="btn_buy"><?= lang('checkout') ?></a>
   <div class="cart_empty">
@@ -22,27 +38,29 @@ $footerSettings =$footerSettingModel->getSettings();
     <p><?= lang('cart_empty') ?></p>
     <a href="/products" class="btn_shopping"><?= lang('shop_now') ?></a>
   </div>
-  <i class="fa-solid fa-xmark" id="cart-close"></i>
+  <button type="button" id="cart-close" aria-label="<?= $currentLang === 'ar' ? 'إغلاق السلة' : 'Close cart' ?>"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
 </div>
 
 <footer class="footer">
   <div class="footer_container container grid_content">
     <div class="footer_item">
       <h3 class="footer_title"><?= lang('footer_about') ?></h3>
-      <p class="footer_p"><?= lang('footer_about_text') ?></p>
-      <img src="/images/logos/logo-white.png" alt="" class="footer_img">
+      <p class="footer_p"><?= htmlspecialchars($footerAbout, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></p>
+      <img src="<?= htmlspecialchars($storeLogo, ENT_QUOTES, 'UTF-8') ?>" alt="<?= htmlspecialchars(Setting::getStoreName(), ENT_QUOTES, 'UTF-8') ?>" class="footer_img<?= $usesDefaultLogo ? '' : ' footer_img_custom' ?>">
     </div>
     <div class="footer_item">
       <h3 class="footer_title"><?= lang('account') ?></h3>
       <ul class="footer_list">
+        <?php if (!Session::isLoggedIn()): ?>
+          <li class="footer_li">
+            <a href="/login" class="footer_link"><?= lang('login') ?></a>
+          </li>
+          <li class="footer_li">
+            <a href="/signup" class="footer_link"><?= lang('create_account') ?></a>
+          </li>
+        <?php endif; ?>
         <li class="footer_li">
-          <a href="/login" class="footer_link"><?= lang('login') ?></a>
-        </li>
-        <li class="footer_li">
-          <a href="/signup" class="footer_link"><?= lang('create_account') ?></a>
-        </li>
-        <li class="footer_li">
-          <a href="/" class="footer_link"><?= lang('home') ?></a>
+          <a href="/store" class="footer_link"><?= lang('home') ?></a>
         </li>
         <li class="footer_li">
           <a href="/products" class="footer_link"><?= lang('products') ?></a>
@@ -52,12 +70,11 @@ $footerSettings =$footerSettingModel->getSettings();
     <div class="footer_item">
       <h3 class="footer_title"><?= lang('footer_links') ?></h3>
       <ul class="footer_list">
-        <li class="footer_li">
-          <a href="/services" class="footer_link"><?= lang('services') ?></a>
-        </li>
-        <li class="footer_li">
-          <a href="/about" class="footer_link"><?= lang('about') ?></a>
-        </li>
+        <?php foreach (['services', 'about'] as $feature): ?>
+          <?php if (Setting::isFeatureEnabled($feature, $footerSettings)): ?>
+            <li class="footer_li"><a href="/<?= $feature ?>" class="footer_link"><?= lang($feature) ?></a></li>
+          <?php endif; ?>
+        <?php endforeach; ?>
         <li class="footer_li">
           <a href="/store#features" class="footer_link"><?= lang('featured_products') ?></a>
         </li>
@@ -67,45 +84,39 @@ $footerSettings =$footerSettingModel->getSettings();
         <li class="footer_li">
           <a href="/contact" class="footer_link"><?= lang('contact_us') ?></a>
         </li>
+        <li class="footer_li"><a href="/privacy" class="footer_link"><?= lang('lp_footer_privacy') ?></a></li>
+        <li class="footer_li"><a href="/terms" class="footer_link"><?= lang('lp_footer_terms') ?></a></li>
       </ul>
     </div>
     <div class="footer_item">
       <h3 class="footer_title"><?= lang('contact_us') ?></h3>
       <ul class="footer_list">
-        <li class="footer_li">
-          <i class="fa-solid fa-phone footer-icon"></i>
-          <span style="direction: ltr; display: inline-block;"><?php echo !empty($footerSettings['phone1']) ? htmlspecialchars($footerSettings['phone1']) : lang('contact_number_1'); ?></span>
-        </li>
-        <?php if(!empty($footerSettings['phone2'])): ?>
-        <li class="footer_li">
-          <i class="fa-solid fa-phone footer-icon"></i>
-          <span style="direction: ltr; display: inline-block;"><?php echo htmlspecialchars($footerSettings['phone2']); ?></span>
-        </li>
+        <li class="footer_li"><i class="fa-solid fa-comment footer-icon" aria-hidden="true"></i> <a class="footer_link" href="/contact"><?= lang('send_us_message') ?></a></li>
+        <?php foreach ($footerPhones as $phone): ?>
+          <li class="footer_li"><i class="fa-solid fa-phone footer-icon"></i> <bdi dir="ltr"><?= htmlspecialchars($phone) ?></bdi></li>
+        <?php endforeach; ?>
+        <?php if ($footerEmail): ?>
+          <li class="footer_li"><i class="fa-solid fa-envelope footer-icon"></i> <a class="footer_link" href="mailto:<?= htmlspecialchars($footerEmail) ?>"><?= htmlspecialchars($footerEmail) ?></a></li>
         <?php endif; ?>
-        <li class="footer_li">
-          <i class="fa-solid fa-envelope footer-icon"></i>
-          <span><?php echo !empty($footerSettings['email']) ? htmlspecialchars($footerSettings['email']) : 'MY-Store@gmail.com'; ?></span>
-        </li>
-        <li class="footer_li">
-          <i class="fa-solid fa-location-dot footer-icon"></i>
-          <span><?php echo !empty($footerSettings['address']) ? htmlspecialchars(langField($footerSettings, 'address')) : lang('governorates_egypt'); ?></span>
-        </li>
-        <?php if(!empty($footerSettings['facebook_link'])): ?>
-        <li class="footer_li">
-          <i class="fa-brands fa-facebook footer-icon" style="color: #1877F2;"></i>
-          <a href="<?php echo htmlspecialchars($footerSettings['facebook_link']); ?>" target="_blank" style="color: var(--color-tow); text-decoration: none; transition: 0.3s;" onmouseover="this.style.color='var(--main-color)'" onmouseout="this.style.color='var(--color-tow)'"><?= lang('follow_us_facebook') ?></a>
-        </li>
+        <?php if ($footerAddress !== ''): ?>
+          <li class="footer_li"><i class="fa-solid fa-location-dot footer-icon"></i> <span><?= htmlspecialchars($footerAddress) ?></span></li>
+        <?php endif; ?>
+        <?php if ($footerSocial !== ''): ?>
+          <li class="footer_li"><i class="fa-brands fa-facebook footer-icon" style="color:#1877F2;"></i> <a class="footer_link" href="<?= htmlspecialchars($footerSocial) ?>" target="_blank" rel="noopener noreferrer"><?= lang('follow_us_facebook') ?></a></li>
         <?php endif; ?>
       </ul>
     </div>
   </div>
-  <p class="copyright container"><?= lang('copyright') ?></p>
+  <p class="copyright container"><?= htmlspecialchars(lang('copyright'), ENT_QUOTES, 'UTF-8') ?></p>
 </footer>
+<?php require APP_DIR . '/Views/partials/platform_credit.php'; ?>
+<?php require APP_DIR . '/Views/partials/storefront_support.php'; ?>
 
-<script src="/Js/app.js"></script>
-<script src="/Js/scroll.js"></script>
-<script src="/Js/account.js"></script>
-<script src="/Js/payment.js?v=<?php echo time(); ?>"></script>
+<script src="<?= Asset::url('/Js/product-media.js') ?>"></script>
+<script src="<?= Asset::url('/Js/app.js') ?>"></script>
+<script src="<?= Asset::url('/Js/scroll.js') ?>"></script>
+<script src="<?= Asset::url('/Js/account.js') ?>"></script>
+<script src="<?= Asset::url('/Js/payment.js') ?>"></script>
 
 <script>
 document.addEventListener('click', async function(e) {
@@ -156,119 +167,21 @@ document.addEventListener('click', async function(e) {
     }
 });
 </script>
+<?php if (Setting::isFeatureEnabled('online_visitors')): ?>
+<script src="<?= Asset::url('/Js/visitor-geo.js') ?>"></script>
+<?php endif; ?>
 <script>
-document.getElementById('apply_promo_btn')?.addEventListener('click', async function(e) {
-    e.preventDefault();
-    const codeInput = document.getElementById('promo_code_input');
-    const msgEl = document.getElementById('promo_message');
-    const code = codeInput.value.trim();
-
-    if (!code) {
-        msgEl.textContent = '<?= lang("promo_enter_code") ?>';
-        msgEl.style.color = '#ef4444';
-        return;
-    }
-    
-    let cartIds = [];
-    try {
-        const cards = JSON.parse(localStorage.getItem("cards")) || [];
-        cartIds = cards.map(c => parseInt(c.id));
-    } catch(err) {}
-
-    this.disabled = true;
-    this.textContent = '...';
-
-    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-
-    try {
-        const response = await fetch('/api/validate-coupon', {
-            method: 'POST',
-            headers: { 
-                'Content-Type': 'application/json',
-                'X-CSRF-TOKEN': csrfToken 
-            },
-            body: JSON.stringify({ code: code, cart_ids: cartIds })
-        });
-        
-        if (!response.ok) throw new Error('HTTP Error: ' + response.status);
-        
-        const data = await response.json();
-
-        if (data.success) {
-            localStorage.setItem('activeCoupon', JSON.stringify(data.coupon));
-            msgEl.textContent = data.message;
-            msgEl.style.color = '#10b981';
-            if (typeof updateTotalPrice === 'function') updateTotalPrice();
-        } else {
-            localStorage.removeItem('activeCoupon');
-            msgEl.textContent = data.message;
-            msgEl.style.color = '#ef4444';
-            if (typeof updateTotalPrice === 'function') updateTotalPrice();
-        }
-    } catch (error) {
-        msgEl.textContent = '<?= lang("promo_connection_error") ?>';
-    } finally {
-        this.disabled = false;
-        this.textContent = '<?= lang("promo_apply") ?>';
-    }
-});
-</script>
-<script>
-(function () {
-  var KEY = 'geo_refined';
-  var done = false;
-  function markDone() {
-    if (done) return;
-    done = true;
-    try { sessionStorage.setItem(KEY, '1'); } catch (e) {}
-  }
-  function send(lat, lon) {
-    var url = 'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude='
-      + encodeURIComponent(lat) + '&longitude=' + encodeURIComponent(lon)
-      + '&localityLanguage=ar';
-    var meta = document.querySelector('meta[name="csrf-token"]');
-    var token = meta ? (meta.getAttribute('content') || '') : '';
-    return fetch(url)
-      .then(function (response) { return response.json(); })
-      .then(function (data) {
-        return fetch('/api/visitor-geo', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-TOKEN': token
-          },
-          credentials: 'same-origin',
-          body: JSON.stringify({
-            country: data.countryName || '',
-            country_code: data.countryCode || '',
-            region: data.principalSubdivision || '',
-            city: data.city || data.locality || '',
-            lat: lat,
-            lon: lon
-          })
-        });
-      });
-  }
-  function start() {
-    if (!navigator.geolocation) { markDone(); return; }
-    navigator.geolocation.getCurrentPosition(function (position) {
-      send(position.coords.latitude, position.coords.longitude)
-        .catch(function () {})
-        .then(markDone);
-    }, function () { markDone(); }, { timeout: 6000, maximumAge: 600000 });
-  }
-  try {
-    if (sessionStorage.getItem(KEY)) return;
-  } catch (e) {
-    return;
-  }
-  if (!navigator.permissions || !navigator.permissions.query) return;
-  navigator.permissions.query({ name: 'geolocation' }).then(function (result) {
-    if (result && result.state === 'granted') {
-      start();
-    }
-  }).catch(function () {});
-})();
+const readReference = document.querySelector('[data-notification-type]');
+if (readReference) {
+  fetch('/api/notifications/mark-reference', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content
+    },
+    body: JSON.stringify({type: readReference.dataset.notificationType, id: readReference.dataset.notificationId})
+  }).catch(() => {});
+}
 </script>
 </body>
 </html>

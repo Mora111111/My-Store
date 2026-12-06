@@ -1,6 +1,24 @@
-<IfModule mod_rewrite.c>
-    RewriteEngine On
-    RewriteCond %{REQUEST_FILENAME} !-f
-    RewriteCond %{REQUEST_FILENAME} !-d
-    RewriteRule ^(.*)$ index.php [QSA,L]
+Options -Indexes -MultiViews
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always setifempty Referrer-Policy "strict-origin-when-cross-origin" "expr=-z resp('Referrer-Policy')"
+    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(self)"
+    Header always set Content-Security-Policy "frame-ancestors 'self'"
 </IfModule>
+
+<FilesMatch "(?i)^(?:config\.php|SECURITY_AUDIT_REPORT\.txt|bugs_report\.log|chatbot_(?:data\.json|engine\.py)|vhost\.conf|Dockerfile|docker-compose[^/]*\.ya?ml|\.env[^/]*|\.git[^/]*|\.htaccess|\.cursorrules|\.editorconfig|.*\.md|.*\.log|.*\.sql(?:\.gz)?(?:\.tmp)?|composer\..*)$">
+    Require all denied
+</FilesMatch>
+
+RewriteEngine On
+RewriteRule ^(?:app|core|scripts|storage|vendor|node_modules|\.git[^/]*|\.agents|\.codex|\.aws)(?:/|$) - [F,L,NC]
+RewriteRule ^uploads(?:$|/(?!(?:[a-z0-9_][a-z0-9_-]*\.(?:jpe?g|png|gif|webp|ico)|brands/[a-z0-9_][a-z0-9_-]*\.(?:jpe?g|png|webp))$)) - [F,L,NC]
+RewriteRule ^(?:config\.php|SECURITY_AUDIT_REPORT\.txt|bugs_report\.log|chatbot_data\.json|chatbot_engine\.py|vhost\.conf)(?:[.~][^/]*|/|$) - [F,L,NC]
+RewriteRule ^services\.html$ index.php [L,NC]
+RewriteCond %{REQUEST_FILENAME} -f
+RewriteRule !^(?:index\.php|style\.css|Js/[^/]+\.js|css/[^/]+\.css|(?:fonts|webfonts)/[^/]+\.(?:ttf|woff2?)|images/.+\.(?:jpe?g|png|gif|webp|ico|svg|avif)|uploads/(?:brands/)?[^/]+\.(?:jpe?g|png|gif|webp|ico))$ - [F,L,NC]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [QSA,L]

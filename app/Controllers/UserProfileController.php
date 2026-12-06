@@ -54,17 +54,111 @@ class UserProfileController {
             }
 
             // 3. التشفير والحفظ
-            $userModel->updatePassword($userId, password_hash($newPassword, PASSWORD_DEFAULT));
+            $sessionVersion = (int)Session::get('user_session_version');
+            if (!$userModel->updatePassword($userId, password_hash($newPassword, PASSWORD_DEFAULT), $sessionVersion)) {
+                header('Location: /login', true, 303);
+                exit;
+            }
+            $user['session_version'] = $sessionVersion + 1;
+            Session::authenticate($user);
             header('Location: /profile?success=password');
             exit;
         }
     }
+    public function verifyEmail(): void {
+        if (!CSRF::validate($_POST['csrf_token'] ?? null)) {
+            http_response_code(403);
+            return;
+        }
+
+        $notice = 'password_recovery_support';
+        try {
+            $users = new User();
+            $id = (int)Session::get('user_id');
+            $user = $users->findById($id);
+            if ($user && $user['role'] === 'user' && !$user['is_banned'] && !DemoGuard::isEnabled()) {
+                if (!empty($user['email_verified_at']) || !empty($user['google_subject'])) {
+                    $notice = 'recovery_email_verified';
+                } elseif (array_key_exists('code', $_POST)) {
+                    $notice = $this->confirmEmailCode($users, $user, $_POST['code']);
+                } elseif (Mailer::canSend() && SecurityBudget::consume('verify-email-send', (string)$id, 3, 1800)
+                    && SecurityBudget::consume('verify-email-ip', RequestContext::clientIp(), 10, 1800)) {
+                    $code = (string)random_int(10000000, 99999999);
+                    if (Mailer::sendMail($user['email'], lang('recovery_verify_title'), sprintf(lang('recovery_verify_mail'), $code))) {
+                        Session::set('recovery_email_challenge', [
+                            'hash' => hash('sha256', $code), 'id' => $id, 'version' => (int)$user['session_version'],
+                            'email' => $user['email'], 'expires' => time() + 1200,
+                        ]);
+                        $notice = 'recovery_email_sent';
+                    }
+                }
+            }
+        } catch (Throwable) {
+            error_log('Unable to verify a recovery email address.');
+        }
+        Session::set('recovery_email_notice', $notice);
+        header('Location: /profile#recovery-email', true, 303);
+    }
+
+    private function confirmEmailCode(User $users, array $user, mixed $value): string {
+        $challenge = Session::get('recovery_email_challenge');
+        if (!SecurityBudget::consume('verify-email-code', (string)$user['id'], 5, 1200)) {
+            return 'password_recovery_retry';
+        }
+        $valid = is_array($challenge) && $challenge['expires'] > time()
+            && $challenge['id'] === (int)$user['id'] && $challenge['version'] === (int)$user['session_version']
+            && $challenge['email'] === $user['email'] && is_string($value) && preg_match('/^[0-9]{8}$/D', $value)
+            && hash_equals($challenge['hash'], hash('sha256', $value));
+        if ($valid && $users->verifyEmail((int)$user['id'], $user['email'], (int)$user['session_version'])) {
+            Session::remove('recovery_email_challenge');
+            return 'recovery_email_verified';
+        }
+        return 'recovery_email_invalid';
+    }
+
     public function orders(): void {
         $orderModel = new Order();
         $orders = $orderModel->getByUserId(Session::get('user_id'));
+        $settings = (new Setting())->getSettings();
+        $orderReturns = Setting::isFeatureEnabled('returns_refunds', $settings)
+            ? (new ReturnRequest())->customerOrders((int)Session::get('user_id'), $orders, $settings) : [];
         require_once APP_DIR . '/Views/layouts/header.php';
         require_once APP_DIR . '/Views/pages/my_orders.php';
         require_once APP_DIR . '/Views/layouts/footer.php';
+    }
+
+    public function requestReturn(): void {
+        $json = AdminAccess::expectsJson();
+        DemoGuard::blockIfDemo($json, '/my-orders');
+        try {
+            $id = (new ReturnRequest())->createCustomerRequest((int)Session::get('user_id'), $_POST);
+            if ($json) {
+                header('Content-Type: application/json; charset=UTF-8');
+                http_response_code(201);
+                echo json_encode(['success' => true, 'return_id' => $id]);
+                return;
+            }
+            Session::set('order_flash_success', lang('return_pending'));
+            header('Location: /my-orders', true, 303);
+        } catch (DomainException|InvalidArgumentException $error) {
+            $status = $error->getCode() === 403 ? 403 : 422;
+            $this->returnError(lang($error->getMessage()), $status, $json);
+        } catch (Throwable $error) {
+            error_log('Customer return could not be submitted: ' . $error->getMessage());
+            $this->returnError(lang('return_save_failed'), 500, $json);
+        }
+    }
+
+    private function returnError(string $message, int $status, bool $json): void {
+        if ($json) {
+            header('Content-Type: application/json; charset=UTF-8');
+            http_response_code($status);
+            echo json_encode(['success' => false, 'message' => $message], JSON_UNESCAPED_UNICODE);
+            return;
+        }
+        http_response_code($status);
+        Session::set('order_flash_error', $message);
+        $this->orders();
     }
 
     public function cancelOrder(): void {
@@ -108,7 +202,6 @@ class UserProfileController {
         }
     }
     public function messages(): void {
-        $this->markNotificationsRead('message');
         $messageModel = new Message();
         $messages = $messageModel->getByUserId(Session::get('user_id'));
         require_once APP_DIR . '/Views/layouts/header.php';
@@ -183,7 +276,6 @@ class UserProfileController {
             exit;
         }
 
-        $this->markNotificationsRead('order', $orderId);
         $settingModel = new Setting();
         $settings = $settingModel->getSettings();
         $products = json_decode($order['products'] ?? '[]', true) ?: [];
@@ -193,11 +285,4 @@ class UserProfileController {
         require_once APP_DIR . '/Views/layouts/footer.php';
     }
 
-    private function markNotificationsRead(string $type, ?int $referenceId = null): void {
-        try {
-            (new Notification())->markByReferenceAsRead((int)Session::get('user_id'), $type, $referenceId);
-        } catch (Throwable $e) {
-            error_log('Notification auto-read failed: ' . $e->getMessage());
-        }
-    }
 }

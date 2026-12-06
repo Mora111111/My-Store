@@ -95,5 +95,60 @@
             <button type="submit" name="update_password" class="btn-update" style="background-color: #0f172a;"><i class="fa-solid fa-key"></i> <?= lang('update_password_btn') ?></button>
         </form>
     </div>
+    <?php if (($user['role'] ?? '') === 'user' && !DemoGuard::isEnabled()): ?>
+        <div class="profile-box" id="recovery-email" style="margin-top: 30px;">
+            <h3><?= htmlspecialchars(lang('recovery_verify_title')) ?></h3>
+            <?php if ($emailNotice = Session::get('recovery_email_notice')): ?>
+                <p role="status"><?= htmlspecialchars(lang($emailNotice)) ?></p>
+                <?php Session::remove('recovery_email_notice'); ?>
+            <?php endif; ?>
+            <?php if (!empty($user['email_verified_at']) || !empty($user['google_subject'])): ?>
+                <?php if ($emailNotice !== 'recovery_email_verified'): ?>
+                    <p><?= htmlspecialchars(lang('recovery_email_verified')) ?></p>
+                <?php endif; ?>
+            <?php elseif (Mailer::canSend()): ?>
+                <p><?= htmlspecialchars(lang('recovery_verify_prompt')) ?></p>
+                <form method="POST" action="/profile/verify-email" class="form-group">
+                    <?= CSRF::getField() ?>
+                    <button type="submit" class="btn-update"><?= htmlspecialchars(lang('recovery_verify_send')) ?></button>
+                </form>
+                <?php if (Session::get('recovery_email_challenge')): ?>
+                    <form method="POST" action="/profile/verify-email">
+                        <?= CSRF::getField() ?>
+                        <div class="form-group">
+                            <label for="recovery-email-code"><?= htmlspecialchars(lang('recovery_verify_code')) ?></label>
+                            <input id="recovery-email-code" type="text" name="code" inputmode="numeric" autocomplete="one-time-code"
+                                maxlength="8" pattern="[0-9]{8}" required>
+                        </div>
+                        <button type="submit" class="btn-update"><?= htmlspecialchars(lang('recovery_verify_confirm')) ?></button>
+                    </form>
+                <?php endif; ?>
+            <?php else: ?>
+                <p><?= htmlspecialchars(lang('password_recovery_support')) ?></p>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
+
+    <?php if (GOOGLE_CLIENT_ID !== '' && GOOGLE_CLIENT_SECRET !== '' && BASE_URL !== '/'): ?>
+        <div class="profile-box" style="margin-top: 30px;">
+            <h3><i class="fa-brands fa-google"></i> <?= htmlspecialchars(lang('google_link_title')) ?></h3>
+            <?php if ($googleMessage = Session::get('google_link_message')): ?>
+                <p role="status"><?= htmlspecialchars(lang($googleMessage)) ?></p>
+                <?php Session::remove('google_link_message'); ?>
+            <?php endif; ?>
+            <?php if (empty($user['google_subject'])): ?>
+                <form method="POST" action="/auth/google/link">
+                    <?= CSRF::getField() ?>
+                    <div class="form-group">
+                        <label><?= htmlspecialchars(lang('current_password_label')) ?></label>
+                        <input type="password" name="current_password" autocomplete="current-password" required>
+                    </div>
+                    <button type="submit" class="btn-update"><?= htmlspecialchars(lang('google_link_title')) ?></button>
+                </form>
+            <?php else: ?>
+                <p><?= htmlspecialchars(lang('google_linked')) ?></p>
+            <?php endif; ?>
+        </div>
+    <?php endif; ?>
 
 </div>

@@ -1,25 +1,79 @@
 <?php
-class GoogleAuthenticator {
-    public static function checkCode(string $secret, string $code): bool {$time = floor(time() / 30);
-        for ($i = -1; $i <= 1; $i++) {
-            if (self::getCode($secret,$time + $i) ===$code) return true;
-        }
-        return false;
+
+final class GoogleAuthenticator {
+    public static function checkCode(string $secret, string $code): bool {
+        return self::matchingStep($secret, $code) !== null;
     }
 
-    private static function getCode(string $secret, int$time): string {
-        $map = ['A'=>0,'B'=>1,'C'=>2,'D'=>3,'E'=>4,'F'=>5,'G'=>6,'H'=>7,'I'=>8,'J'=>9,'K'=>10,'L'=>11,'M'=>12,'N'=>13,'O'=>14,'P'=>15,'Q'=>16,'R'=>17,'S'=>18,'T'=>19,'U'=>20,'V'=>21,'W'=>22,'X'=>23,'Y'=>24,'Z'=>25,'2'=>26,'3'=>27,'4'=>28,'5'=>29,'6'=>30,'7'=>31];$secret = strtoupper($secret);$n = 0; $j = 0; $binary = '';
-        for ($i = 0; $i < strlen($secret);$i++) {
-            if (!isset($map[$secret[$i]])) continue;
-            $n = ($n << 5) + $map[$secret[$i]];$j += 5;
-            if ($j >= 8) {$j -= 8;
-                $binary .= chr(($n & (0xFF << $j)) >>$j);
+    public static function consume(string $secret, mixed $code, int $actor): bool {
+        if ($actor <= 0 || !SecurityBudget::consume('admin-totp', (string)$actor, 5, 300)) {
+            return false;
+        }
+
+        $step = is_string($code) ? self::matchingStep($secret, $code) : null;
+        $binary = self::decodeSecret($secret);
+        if ($step === null || $binary === null) {
+            return false;
+        }
+
+        $db = Database::getInstance()->getConnection();
+        Schema::table($db, 'admin_totp_steps', "CREATE TABLE IF NOT EXISTS admin_totp_steps (
+    secret_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+    last_step BIGINT UNSIGNED NOT NULL,
+    admin_id INT NOT NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci");
+        $stmt = $db->prepare('INSERT INTO admin_totp_steps (secret_key, last_step, admin_id) VALUES (?, ?, ?)
+            ON DUPLICATE KEY UPDATE admin_id = IF(last_step < VALUES(last_step), VALUES(admin_id), admin_id),
+            last_step = GREATEST(last_step, VALUES(last_step))');
+        $stmt->execute([hash('sha256', $binary), $step, $actor]);
+        return $stmt->rowCount() > 0;
+    }
+
+    private static function matchingStep(string $secret, string $code): ?int {
+        $binary = self::decodeSecret($secret);
+        if ($binary === null || !preg_match('/^[0-9]{6}$/D', $code)) {
+            return null;
+        }
+
+        $step = intdiv(time(), 30);
+        foreach ([$step, $step - 1, $step + 1] as $candidate) {
+            if (hash_equals(self::calculate($binary, $candidate), $code)) {
+                return $candidate;
             }
         }
-        $timeData = pack('N*', 0) . pack('N*', $time);$hash = hash_hmac('sha1', $timeData,$binary, true);
-        $offset = ord(substr($hash, -1)) & 0x0F;
-        $value = unpack('N', substr($hash,$offset, 4));
-        $value =$value[1] & 0x7FFFFFFF;
+        return null;
+    }
+
+    private static function decodeSecret(string $secret): ?string {
+        $secret = strtoupper($secret);
+        if (!preg_match('/^[A-Z2-7]{16,128}={0,6}$/D', $secret)) {
+            return null;
+        }
+        $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+        $value = 0;
+        $bits = 0;
+        $binary = '';
+        foreach (str_split(rtrim($secret, '=')) as $letter) {
+            $value = ($value << 5) | strpos($alphabet, $letter);
+            $bits += 5;
+            if ($bits >= 8) {
+                $bits -= 8;
+                $binary .= chr($value >> $bits);
+                $value &= (1 << $bits) - 1;
+            }
+        }
+        return $value === 0 ? $binary : null;
+    }
+
+    private static function getCode(string $secret, int $step): string {
+        return self::calculate(self::decodeSecret($secret) ?? '', $step);
+    }
+
+    private static function calculate(string $binary, int $step): string {
+        $digest = hash_hmac('sha1', pack('J', $step), $binary, true);
+        $offset = ord($digest[19]) & 15;
+        $value = unpack('N', substr($digest, $offset, 4))[1] & 0x7fffffff;
         return str_pad((string)($value % 1000000), 6, '0', STR_PAD_LEFT);
     }
 }

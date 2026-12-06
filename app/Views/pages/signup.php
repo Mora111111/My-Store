@@ -1,4 +1,6 @@
-<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+<?php if (Turnstile::configured()): ?>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+<?php endif; ?>
 
 <div class="form_account">
   <div class="form-container container">
@@ -30,22 +32,22 @@
         <?= CSRF::getField() ?>
         
         <div class="input-wrapper" >
-          <input type="text" name="username" placeholder="<?= lang('username_placeholder') ?>" required class="input input-user" value="<?php echo isset($username) ? htmlspecialchars($username) : ''; ?>">
+          <input type="text" name="username" maxlength="100" placeholder="<?= lang('username_placeholder') ?>" required class="input input-user" value="<?php echo isset($username) ? htmlspecialchars($username) : ''; ?>">
           <i class="fa-solid fa-user icon_form"></i>
         </div>
 
         <div class="input-wrapper" >
-          <input type="email" name="email" placeholder="<?= lang('email_placeholder') ?>" required class="input input-mail" value="<?php echo isset($email) ? htmlspecialchars($email) : ''; ?>">
+          <input type="email" name="email" maxlength="255" placeholder="<?= lang('email_placeholder') ?>" required class="input input-mail" value="<?php echo isset($email) ? htmlspecialchars($email) : ''; ?>">
           <i class="fa-solid fa-envelope icon_form"></i>
         </div>
 
         <div class="input-wrapper">
-          <input type="password" name="password" placeholder="<?= lang('password_placeholder') ?>" required class="input">
+          <input type="password" name="password" minlength="8" maxlength="72" placeholder="<?= lang('password_placeholder') ?>" required class="input">
           <i class="fa-regular fa-eye-slash icon_form showPss"></i>
         </div>
 
         <div class="input-wrapper m-none">
-          <input type="password" name="confirm_password" placeholder="<?= lang('confirm_password_placeholder') ?>" required class="input input-pass">
+          <input type="password" name="confirm_password" minlength="8" maxlength="72" placeholder="<?= lang('confirm_password_placeholder') ?>" required class="input input-pass">
           <i class="fa-regular fa-eye-slash icon_form showPss"></i>
         </div>
 
@@ -54,12 +56,8 @@
           <label for="accept"><?= lang('agree_terms') ?></label>
         </div>
 
-        <?php 
-        require_once APP_DIR . '/Models/Setting.php';
-        $turnstile_settings = (new Setting())->getSettings();
-        if(!empty($turnstile_settings['turnstile_site_key'])): 
-        ?>
-            <div class="cf-turnstile" data-sitekey="<?= htmlspecialchars($turnstile_settings['turnstile_site_key']) ?>" style="margin-bottom: 15px; display: flex; justify-content: center;"></div>
+        <?php if (Turnstile::configured()): ?>
+            <div class="cf-turnstile" data-action="<?= Turnstile::SIGNUP_ACTION ?>" data-sitekey="<?= htmlspecialchars(TURNSTILE_SITE_KEY) ?>" style="margin-bottom: 15px; display: flex; justify-content: center;"></div>
         <?php endif; ?>
 
         <input type="submit" class="btn-submit" value="<?= lang('create_account') ?>">

@@ -1,1178 +1,703 @@
-SET SESSION sql_require_primary_key = 0;
--- phpMyAdmin SQL Dump
--- version 5.2.1
--- https://www.phpmyadmin.net/
---
--- Host: 127.0.0.1
--- Generation Time: 22 يونيو 2026 الساعة 19:30
--- إصدار الخادم: 10.4.32-MariaDB
--- PHP Version: 8.2.12
+SET NAMES utf8mb4;
 
-SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";
+CREATE TABLE IF NOT EXISTS elogin (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    full_name VARCHAR(100) NOT NULL,
+    email VARCHAR(255) NOT NULL,
+    password VARCHAR(255) NULL,
+    role VARCHAR(20) NOT NULL DEFAULT 'user',
+    is_banned TINYINT(1) NOT NULL DEFAULT 0,
+    failed_attempts INT NOT NULL DEFAULT 0,
+    lockout_until DATETIME NULL,
+    preferred_lang VARCHAR(5) NOT NULL DEFAULT 'ar',
+    session_version BIGINT UNSIGNED NOT NULL DEFAULT 1,
+    google_subject VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+    email_verified_at DATETIME DEFAULT NULL,
+    admin_permissions TEXT NULL DEFAULT NULL,
+    branch_id INT NULL DEFAULT NULL,
+    UNIQUE KEY uniq_elogin_email (email),
+    UNIQUE KEY uniq_elogin_google_subject (google_subject),
+    KEY idx_elogin_branch (branch_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS branches (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name_ar VARCHAR(160) NOT NULL,
+    name_en VARCHAR(160) NOT NULL,
+    address_ar VARCHAR(255) NOT NULL DEFAULT '',
+    address_en VARCHAR(255) NOT NULL DEFAULT '',
+    phone VARCHAR(40) NOT NULL DEFAULT '',
+    is_default TINYINT(1) NOT NULL DEFAULT 0,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    session_version BIGINT UNSIGNED NOT NULL,
+    token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    expires_at DATETIME NOT NULL,
+    used_at DATETIME DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    purpose VARCHAR(20) NOT NULL DEFAULT 'recovery',
+    UNIQUE KEY uniq_password_reset_token (token_hash),
+    KEY idx_password_reset_user_expiry (user_id, expires_at),
+    KEY idx_password_reset_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS password_reset_requests (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id INT DEFAULT NULL,
+    session_version BIGINT UNSIGNED DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS security_budgets (
+    scope VARCHAR(32) NOT NULL,
+    actor CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    period BIGINT UNSIGNED NOT NULL,
+    hits INT UNSIGNED NOT NULL DEFAULT 1,
+    expires_at BIGINT UNSIGNED NOT NULL,
+    PRIMARY KEY (scope, actor, period),
+    KEY idx_security_budget_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS admin_totp_steps (
+    secret_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+    last_step BIGINT UNSIGNED NOT NULL,
+    admin_id INT NOT NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS products (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(255) NOT NULL,
+    title_en VARCHAR(255) NULL,
+    description TEXT NULL,
+    description_en TEXT NULL,
+    price DECIMAL(10,2) NOT NULL,
+    old_price DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    category_class VARCHAR(50) NOT NULL,
+    image_url VARCHAR(255) NOT NULL,
+    image_2 VARCHAR(255) NULL,
+    image_3 VARCHAR(255) NULL,
+    image_4 VARCHAR(255) NULL,
+    quantity INT NOT NULL DEFAULT 0,
+    rating DECIMAL(3,1) NOT NULL DEFAULT 5.0,
+    stock INT GENERATED ALWAYS AS (quantity) VIRTUAL,
+    brand VARCHAR(100) NULL DEFAULT NULL,
+    cost_price DECIMAL(10,2) NULL DEFAULT NULL,
+    KEY idx_products_category (category_class, id),
+    KEY idx_products_quantity (quantity, id),
+    KEY idx_products_rating (rating, id),
+    KEY idx_products_brand (brand)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS branch_product_stock (
+    branch_id INT NOT NULL,
+    product_id INT NOT NULL,
+    stock INT NOT NULL DEFAULT 0,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (branch_id, product_id),
+    INDEX idx_branch_stock_product (product_id),
+    CONSTRAINT chk_branch_stock_nonnegative CHECK (stock >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS variant_attributes (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    code VARCHAR(50) NOT NULL UNIQUE,
+    name_ar VARCHAR(100) NOT NULL,
+    name_en VARCHAR(100) NOT NULL,
+    display_type VARCHAR(20) NOT NULL DEFAULT 'button',
+    sort_order INT NOT NULL DEFAULT 0,
+    is_active TINYINT(1) NOT NULL DEFAULT 1
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS variant_attribute_values (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    attribute_id INT NOT NULL,
+    value_ar VARCHAR(100) NOT NULL,
+    value_en VARCHAR(100) NOT NULL,
+    color_hex VARCHAR(7) NULL DEFAULT NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    KEY idx_vav_attr (attribute_id, sort_order, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS product_variants (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    product_id INT NOT NULL,
+    sku VARCHAR(80) NULL DEFAULT NULL,
+    label_ar VARCHAR(255) NOT NULL,
+    label_en VARCHAR(255) NOT NULL,
+    option_signature VARCHAR(255) NOT NULL,
+    options_json JSON NOT NULL,
+    price DECIMAL(10,2) NULL DEFAULT NULL,
+    stock INT NOT NULL DEFAULT 0,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    cost_price DECIMAL(10,2) NULL DEFAULT NULL,
+    UNIQUE KEY uniq_product_variant_sig (product_id, option_signature),
+    KEY idx_product_variants_product (product_id, is_active)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS branch_variant_stock (
+    branch_id INT NOT NULL,
+    variant_id INT NOT NULL,
+    stock INT NOT NULL DEFAULT 0,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (branch_id, variant_id),
+    KEY idx_bvs_variant (variant_id),
+    CONSTRAINT chk_bvs_nonnegative CHECK (stock >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS orders (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NULL,
+    full_name VARCHAR(100) NOT NULL,
+    phone VARCHAR(20) NOT NULL,
+    address_line1 TEXT NOT NULL,
+    address_line2 TEXT NULL,
+    city VARCHAR(50) NOT NULL,
+    governorate VARCHAR(50) NOT NULL,
+    zip_code VARCHAR(10) NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'قيد المراجعة',
+    total_price DECIMAL(12,2) NOT NULL,
+    subtotal DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    shipping_fee DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    discount_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    coupon_code VARCHAR(100) NULL,
+    products LONGTEXT NOT NULL,
+    payment_method VARCHAR(20) NOT NULL DEFAULT 'cod',
+    payment_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    transaction_id VARCHAR(255) NULL,
+    settlement_currency CHAR(3) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+    delivery_verified_at DATETIME DEFAULT NULL,
+    delivery_verified_by INT DEFAULT NULL,
+    delivery_code_attempts INT UNSIGNED NOT NULL DEFAULT 0,
+    delivery_locked_until BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    delivery_code_expires_at BIGINT UNSIGNED DEFAULT NULL,
+    delivery_code VARCHAR(16) NULL,
+    admin_message TEXT NULL,
+    user_hidden TINYINT(1) NOT NULL DEFAULT 0,
+    admin_hidden TINYINT(1) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    applied_coupon_ids JSON DEFAULT NULL,
+    coupon_usage_restored TINYINT(1) NOT NULL DEFAULT 0,
+    branch_id INT NULL DEFAULT NULL,
+    channel VARCHAR(16) NOT NULL DEFAULT 'online',
+    shift_id BIGINT UNSIGNED NULL DEFAULT NULL,
+    cashier_id INT NULL DEFAULT NULL,
+    pos_idempotency_key CHAR(32) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+    completed_at TIMESTAMP NULL DEFAULT NULL,
+    provider_refund_reference VARCHAR(128) DEFAULT NULL,
+    tracking_token VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+    courier_reference VARCHAR(120) DEFAULT NULL,
+    guest_email VARCHAR(255) DEFAULT NULL,
+    UNIQUE KEY orders_delivery_code_unique (delivery_code),
+    KEY idx_orders_user_visible (user_id, user_hidden, created_at),
+    KEY idx_orders_user_pending (user_id, status, payment_status),
+    KEY idx_orders_admin_created (admin_hidden, created_at),
+    KEY idx_orders_reclaim (status, payment_status, admin_hidden, created_at),
+    KEY idx_orders_branch_created (branch_id, created_at),
+    UNIQUE KEY idx_orders_pos_request (shift_id, pos_idempotency_key),
+    KEY idx_orders_channel_created (channel, created_at),
+    KEY idx_orders_shift (shift_id),
+    UNIQUE KEY uniq_orders_tracking_token (tracking_token),
+    KEY idx_orders_guest_coupon (user_id, phone, coupon_code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+UPDATE orders SET tracking_token = LOWER(HEX(RANDOM_BYTES(32))) WHERE tracking_token IS NULL OR tracking_token = '';
+
+CREATE TABLE IF NOT EXISTS order_items (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    order_id INT NOT NULL,
+    branch_id INT NULL DEFAULT NULL,
+    shift_id BIGINT UNSIGNED NULL DEFAULT NULL,
+    cashier_id INT NULL DEFAULT NULL,
+    channel VARCHAR(16) NOT NULL DEFAULT 'online',
+    payment_method VARCHAR(24) NOT NULL DEFAULT 'cod',
+    product_id INT NULL DEFAULT NULL,
+    variant_id INT NULL DEFAULT NULL,
+    sku VARCHAR(80) NULL DEFAULT NULL,
+    title_ar VARCHAR(255) NOT NULL,
+    title_en VARCHAR(255) NOT NULL DEFAULT '',
+    variant_label_ar VARCHAR(255) NULL DEFAULT NULL,
+    variant_label_en VARCHAR(255) NULL DEFAULT NULL,
+    quantity INT NOT NULL,
+    unit_price DECIMAL(10,2) NOT NULL,
+    unit_cost DECIMAL(10,2) NULL DEFAULT NULL,
+    line_total DECIMAL(12,2) NOT NULL,
+    line_profit DECIMAL(12,2) NULL DEFAULT NULL,
+    sold_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_order_items_order (order_id),
+    KEY idx_order_items_sold (sold_at, id),
+    KEY idx_order_items_branch_sold (branch_id, sold_at),
+    KEY idx_order_items_shift (shift_id, sold_at),
+    KEY idx_order_items_product (product_id, sold_at),
+    KEY idx_order_items_cashier (cashier_id, sold_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS cashier_shifts (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    branch_id INT NOT NULL,
+    user_id INT NOT NULL,
+    user_name VARCHAR(150) NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'open',
+    close_mode VARCHAR(16) NOT NULL DEFAULT 'blind',
+    opening_cash DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    cash_sales_total DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    card_sales_total DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    wallet_sales_total DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    cash_in_total DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    cash_out_total DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    cash_refunds_total DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    expected_cash DECIMAL(12,2) NULL DEFAULT NULL,
+    actual_cash DECIMAL(12,2) NULL DEFAULT NULL,
+    variance DECIMAL(12,2) NULL DEFAULT NULL,
+    sales_count INT UNSIGNED NOT NULL DEFAULT 0,
+    items_sold_count INT UNSIGNED NOT NULL DEFAULT 0,
+    opened_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    closed_at DATETIME NULL DEFAULT NULL,
+    close_note VARCHAR(500) NULL DEFAULT NULL,
+    KEY idx_shifts_branch_status (branch_id, status, opened_at),
+    KEY idx_shifts_user_status (user_id, status, opened_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS shift_cash_movements (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    shift_id BIGINT UNSIGNED NOT NULL,
+    branch_id INT NOT NULL,
+    user_id INT NOT NULL,
+    movement_type VARCHAR(16) NOT NULL,
+    amount DECIMAL(12,2) NOT NULL,
+    reason VARCHAR(255) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_shift_movements_shift (shift_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS shift_audit_notes (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    shift_id BIGINT UNSIGNED NOT NULL,
+    author_id INT NOT NULL,
+    author_name VARCHAR(150) NOT NULL,
+    note VARCHAR(500) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_shift_notes_shift (shift_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS payment_attempts (
+    order_id INT NOT NULL PRIMARY KEY,
+    provider_order_id BIGINT UNSIGNED DEFAULT NULL,
+    merchant_reference VARCHAR(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    amount_cents BIGINT UNSIGNED NOT NULL,
+    currency CHAR(3) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    integration_id BIGINT UNSIGNED NOT NULL,
+    test_mode TINYINT(1) NOT NULL,
+    expires_at BIGINT UNSIGNED NOT NULL,
+    wallet_started TINYINT(1) NOT NULL DEFAULT 0,
+    redirect_url TEXT DEFAULT NULL,
+    UNIQUE KEY uniq_payment_provider_order (provider_order_id),
+    UNIQUE KEY uniq_payment_merchant_reference (merchant_reference)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS payment_events (
+    provider_transaction_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+    provider_order_id BIGINT UNSIGNED NOT NULL,
+    order_id INT DEFAULT NULL,
+    amount_cents BIGINT UNSIGNED NOT NULL,
+    currency CHAR(3) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    integration_id BIGINT UNSIGNED NOT NULL,
+    outcome VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    reconciliation_reason VARCHAR(24) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_payment_event_review (reconciliation_reason, updated_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS return_requests (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    return_code VARCHAR(32) NOT NULL UNIQUE,
+    order_id INT NOT NULL,
+    branch_id INT NOT NULL,
+    user_id INT NULL DEFAULT NULL,
+    source_channel VARCHAR(16) NOT NULL DEFAULT 'online',
+    request_type VARCHAR(16) NOT NULL DEFAULT 'refund',
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    reason VARCHAR(500) NOT NULL,
+    admin_note VARCHAR(500) NULL DEFAULT NULL,
+    restock_items TINYINT(1) NOT NULL DEFAULT 1,
+    refund_method VARCHAR(24) NULL DEFAULT NULL,
+    refund_total DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    cost_recovered DECIMAL(12,2) NULL DEFAULT NULL,
+    shift_id BIGINT UNSIGNED NULL DEFAULT NULL,
+    processed_by INT NULL DEFAULT NULL,
+    processed_by_name VARCHAR(150) NULL DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    processed_at DATETIME NULL DEFAULT NULL,
+    provider_refund_reference VARCHAR(128) DEFAULT NULL,
+    KEY idx_returns_order (order_id, status),
+    KEY idx_returns_branch_status (branch_id, status, created_at),
+    KEY idx_returns_shift (shift_id, status),
+    KEY idx_returns_user (user_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS return_items (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    return_id BIGINT UNSIGNED NOT NULL,
+    order_item_id BIGINT UNSIGNED NOT NULL,
+    product_id INT NULL DEFAULT NULL,
+    variant_id INT NULL DEFAULT NULL,
+    sku VARCHAR(80) NULL DEFAULT NULL,
+    title_ar VARCHAR(255) NOT NULL,
+    title_en VARCHAR(255) NOT NULL DEFAULT '',
+    variant_label_ar VARCHAR(255) NULL DEFAULT NULL,
+    variant_label_en VARCHAR(255) NULL DEFAULT NULL,
+    quantity INT NOT NULL,
+    unit_price DECIMAL(10,2) NOT NULL,
+    unit_cost DECIMAL(10,2) NULL DEFAULT NULL,
+    line_refund DECIMAL(12,2) NOT NULL,
+    line_cost DECIMAL(12,2) NULL DEFAULT NULL,
+    restocked TINYINT(1) NOT NULL DEFAULT 0,
+    KEY idx_return_items_return (return_id),
+    KEY idx_return_items_order_item (order_item_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS settings (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    about_text TEXT NOT NULL,
+    phone1 VARCHAR(20) NOT NULL DEFAULT '',
+    phone2 VARCHAR(20) NOT NULL DEFAULT '',
+    email VARCHAR(100) NOT NULL DEFAULT '',
+    address VARCHAR(255) NOT NULL DEFAULT '',
+    address_en VARCHAR(255) NULL,
+    facebook_link VARCHAR(255) NOT NULL DEFAULT '',
+    shipping_cost DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    global_discount DECIMAL(5,2) NOT NULL DEFAULT 0.00,
+    maintenance_mode TINYINT(1) NOT NULL DEFAULT 0,
+    enable_online_payment TINYINT(1) NOT NULL DEFAULT 0,
+    timezone VARCHAR(64) NOT NULL DEFAULT 'Africa/Cairo',
+    slider_mode VARCHAR(20) NOT NULL DEFAULT 'featured',
+    store_name_ar VARCHAR(150) DEFAULT 'MY Store',
+    store_name_en VARCHAR(150) DEFAULT 'MY Store',
+    store_logo VARCHAR(255) DEFAULT 'images/logos/logo.png',
+    store_favicon VARCHAR(255) DEFAULT 'images/icons/shopping-cart_head.png',
+    primary_color VARCHAR(20) DEFAULT '#1a8fb8',
+    currency_ar VARCHAR(20) DEFAULT 'ج.م',
+    currency_en VARCHAR(20) DEFAULT 'EGP',
+    seed_legacy_categories TINYINT(1) NOT NULL DEFAULT 0,
+    hero_landing_eyebrow_ar VARCHAR(100) NULL,
+    hero_landing_eyebrow_en VARCHAR(100) NULL,
+    hero_landing_title_start_ar VARCHAR(150) NULL,
+    hero_landing_title_start_en VARCHAR(150) NULL,
+    hero_landing_title_highlight_ar VARCHAR(120) NULL,
+    hero_landing_title_highlight_en VARCHAR(120) NULL,
+    hero_landing_title_end_ar VARCHAR(150) NULL,
+    hero_landing_title_end_en VARCHAR(150) NULL,
+    hero_landing_description_ar TEXT NULL,
+    hero_landing_description_en TEXT NULL,
+    hero_store_title_ar VARCHAR(150) NULL,
+    hero_store_title_en VARCHAR(150) NULL,
+    hero_store_subtitle_ar VARCHAR(150) NULL,
+    hero_store_subtitle_en VARCHAR(150) NULL,
+    hero_store_description_ar VARCHAR(400) NULL,
+    hero_store_description_en VARCHAR(400) NULL,
+    hero_store_tagline_ar VARCHAR(300) NULL,
+    hero_store_tagline_en VARCHAR(300) NULL,
+    promo_banner_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    promo_banner_category VARCHAR(120) NULL,
+    promo_banner_badge_ar VARCHAR(100) NULL,
+    promo_banner_badge_en VARCHAR(100) NULL,
+    promo_banner_title_ar VARCHAR(200) NULL,
+    promo_banner_title_en VARCHAR(200) NULL,
+    promo_banner_text_ar VARCHAR(400) NULL,
+    promo_banner_text_en VARCHAR(400) NULL,
+    promo_banner_cta_ar VARCHAR(100) NULL,
+    promo_banner_cta_en VARCHAR(100) NULL,
+    brands_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    services_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    about_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    about_partners_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    services_title_ar VARCHAR(160) NULL,
+    services_title_en VARCHAR(160) NULL,
+    services_intro_ar TEXT NULL,
+    services_intro_en TEXT NULL,
+    services_cta_ar VARCHAR(100) NULL,
+    services_cta_en VARCHAR(100) NULL,
+    about_title_ar VARCHAR(160) NULL,
+    about_title_en VARCHAR(160) NULL,
+    about_brand_ar VARCHAR(150) NULL,
+    about_brand_en VARCHAR(150) NULL,
+    about_story_1_ar TEXT NULL,
+    about_story_1_en TEXT NULL,
+    about_story_2_ar TEXT NULL,
+    about_story_2_en TEXT NULL,
+    about_story_3_ar TEXT NULL,
+    about_story_3_en TEXT NULL,
+    about_story_4_ar TEXT NULL,
+    about_story_4_en TEXT NULL,
+    about_partners_title_ar VARCHAR(160) NULL,
+    about_partners_title_en VARCHAR(160) NULL,
+    about_partners_1_name_ar VARCHAR(120) NULL,
+    about_partners_1_name_en VARCHAR(120) NULL,
+    about_partners_1_role_ar VARCHAR(160) NULL,
+    about_partners_1_role_en VARCHAR(160) NULL,
+    about_partners_1_description_ar TEXT NULL,
+    about_partners_1_description_en TEXT NULL,
+    about_partners_2_name_ar VARCHAR(120) NULL,
+    about_partners_2_name_en VARCHAR(120) NULL,
+    about_partners_2_role_ar VARCHAR(160) NULL,
+    about_partners_2_role_en VARCHAR(160) NULL,
+    about_partners_2_description_ar TEXT NULL,
+    about_partners_2_description_en TEXT NULL,
+    about_partners_3_name_ar VARCHAR(120) NULL,
+    about_partners_3_name_en VARCHAR(120) NULL,
+    about_partners_3_role_ar VARCHAR(160) NULL,
+    about_partners_3_role_en VARCHAR(160) NULL,
+    about_partners_3_description_ar TEXT NULL,
+    about_partners_3_description_en TEXT NULL,
+    about_partners_4_name_ar VARCHAR(120) NULL,
+    about_partners_4_name_en VARCHAR(120) NULL,
+    about_partners_4_role_ar VARCHAR(160) NULL,
+    about_partners_4_role_en VARCHAR(160) NULL,
+    about_partners_4_description_ar TEXT NULL,
+    about_partners_4_description_en TEXT NULL,
+    meta_pixel_id VARCHAR(32) NULL DEFAULT NULL,
+    tiktok_pixel_id VARCHAR(40) NULL DEFAULT NULL,
+    ga_measurement_id VARCHAR(32) NULL DEFAULT NULL,
+    whatsapp_enabled TINYINT(1) NOT NULL DEFAULT 0,
+    whatsapp_number VARCHAR(20) NULL DEFAULT NULL,
+    whatsapp_message_ar VARCHAR(200) NULL DEFAULT NULL,
+    whatsapp_message_en VARCHAR(200) NULL DEFAULT NULL,
+    free_shipping_threshold DECIMAL(12,2) NULL DEFAULT NULL,
+    store_type VARCHAR(32) NOT NULL DEFAULT 'general',
+    variants_enabled TINYINT(1) NOT NULL DEFAULT 0,
+    order_emails_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    shift_close_mode VARCHAR(16) NOT NULL DEFAULT 'blind',
+    returns_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    return_window_days SMALLINT UNSIGNED NOT NULL DEFAULT 14
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS order_email_outbox (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    order_id INT NOT NULL,
+    user_id INT DEFAULT NULL,
+    recipient_email VARCHAR(255) NOT NULL,
+    locale VARCHAR(5) NOT NULL DEFAULT 'ar',
+    event_key VARCHAR(40) NOT NULL,
+    dedupe_key VARCHAR(80) NOT NULL,
+    subject VARCHAR(255) NOT NULL,
+    body_html MEDIUMTEXT NOT NULL,
+    body_text TEXT NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    last_error VARCHAR(255) NULL DEFAULT NULL,
+    scheduled_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    sent_at DATETIME NULL DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uniq_order_email_dedupe (dedupe_key),
+    KEY idx_order_email_queue (status, scheduled_at, id),
+    KEY idx_order_email_order (order_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS subscription_notices (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    cycle_key VARCHAR(40) NOT NULL,
+    notice_type VARCHAR(32) NOT NULL,
+    recipient_email VARCHAR(255) NOT NULL,
+    locale VARCHAR(5) NOT NULL DEFAULT 'ar',
+    subject VARCHAR(255) NOT NULL,
+    body_html MEDIUMTEXT NOT NULL,
+    body_text TEXT NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    last_error VARCHAR(255) NULL DEFAULT NULL,
+    scheduled_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    sent_at DATETIME NULL DEFAULT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uniq_sub_notice_dedupe (cycle_key, notice_type, recipient_email),
+    KEY idx_sub_notice_queue (status, scheduled_at, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS shipping_zones (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name_ar VARCHAR(120) NOT NULL,
+    name_en VARCHAR(120) NOT NULL,
+    shipping_cost DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+    free_shipping_threshold DECIMAL(12,2) NULL DEFAULT NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_shipping_zones_active_order (is_active, sort_order, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    actor_id INT NULL,
+    actor_name VARCHAR(150) NOT NULL,
+    actor_email VARCHAR(255) NOT NULL DEFAULT '',
+    action VARCHAR(80) NOT NULL,
+    entity_type VARCHAR(40) NOT NULL,
+    entity_id INT NULL,
+    branch_id INT NULL,
+    details JSON NULL,
+    ip_address VARCHAR(64) NOT NULL DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_audit_created (created_at),
+    KEY idx_audit_actor (actor_id, created_at),
+    KEY idx_audit_entity (entity_type, created_at),
+    KEY idx_audit_branch (branch_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS brand_logos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(120) NOT NULL DEFAULT '',
+    image_url VARCHAR(255) NOT NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS store_services (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    icon VARCHAR(64) NOT NULL DEFAULT 'fa-star',
+    title_ar VARCHAR(160) NOT NULL,
+    title_en VARCHAR(160) NOT NULL,
+    description_ar VARCHAR(500) NOT NULL DEFAULT '',
+    description_en VARCHAR(500) NOT NULL DEFAULT '',
+    sort_order INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS categories (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    slug VARCHAR(120) NOT NULL UNIQUE,
+    name_ar VARCHAR(150) NOT NULL,
+    name_en VARCHAR(150) NOT NULL,
+    icon VARCHAR(100) DEFAULT 'fa-solid fa-tag',
+    sort_order INT NOT NULL DEFAULT 0,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_categories_active_sort (is_active, sort_order, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS coupons (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    code VARCHAR(100) NOT NULL,
+    discount_type VARCHAR(20) NOT NULL DEFAULT 'percentage',
+    discount_value DECIMAL(10,2) NOT NULL,
+    target_type VARCHAR(20) NOT NULL DEFAULT 'all',
+    target_product_id INT NULL,
+    show_strikethrough TINYINT(1) NOT NULL DEFAULT 0,
+    status TINYINT(1) NOT NULL DEFAULT 1,
+    expires_at BIGINT UNSIGNED DEFAULT NULL,
+    max_uses INT UNSIGNED DEFAULT NULL,
+    used_count INT UNSIGNED NOT NULL DEFAULT 0,
+    UNIQUE KEY uniq_coupons_code (code),
+    KEY idx_coupons_active_offer (status, show_strikethrough, discount_value)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS favorites (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    product_id INT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uniq_favorites_user_product (user_id, product_id),
+    KEY idx_favorites_user_created (user_id, created_at),
+    KEY idx_favorites_product (product_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    type VARCHAR(50) NOT NULL DEFAULT 'order',
+    reference_id INT NULL,
+    title_ar VARCHAR(255) NOT NULL,
+    title_en VARCHAR(255) NOT NULL,
+    message_ar TEXT NULL,
+    message_en TEXT NULL,
+    link VARCHAR(255) NULL,
+    is_read TINYINT(1) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_notif_user_read (user_id, is_read, created_at),
+    KEY idx_notif_user_recent (user_id, created_at, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS messages (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    subject VARCHAR(255) DEFAULT 'استفسار عام',
+    message TEXT NOT NULL,
+    reply TEXT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_messages_user_created (user_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS contact_messages (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    first_name VARCHAR(50) NOT NULL,
+    last_name VARCHAR(50) NOT NULL,
+    phone VARCHAR(20) NULL,
+    email VARCHAR(100) NOT NULL,
+    message TEXT NOT NULL,
+    reply TEXT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS product_comments (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    product_id INT NOT NULL,
+    user_id INT DEFAULT NULL,
+    customer_name VARCHAR(100) NOT NULL,
+    comment_text TEXT NOT NULL,
+    admin_reply TEXT NULL,
+    user_rating TINYINT NOT NULL DEFAULT 5,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_product_comments_product (product_id, id),
+    KEY idx_product_comments_created (created_at),
+    KEY idx_product_comments_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS ai_usage (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    scope VARCHAR(32) NOT NULL,
+    period_key VARCHAR(16) NOT NULL,
+    usage_count INT NOT NULL DEFAULT 0,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uniq_ai_usage_scope_period (scope, period_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS uploaded_files (
+    file_path VARCHAR(255) NOT NULL PRIMARY KEY,
+    mime_type VARCHAR(50) NOT NULL,
+    file_data LONGBLOB NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS online_users (
+    session_id VARCHAR(255) NOT NULL PRIMARY KEY,
+    user_id INT NULL,
+    user_name VARCHAR(255) NULL,
+    last_activity INT NOT NULL,
+    ip_address VARCHAR(64) NULL,
+    country VARCHAR(120) NULL,
+    country_code VARCHAR(10) NULL,
+    region VARCHAR(120) NULL,
+    city VARCHAR(120) NULL,
+    current_page VARCHAR(255) NULL,
+    device_type VARCHAR(30) NULL,
+    CONSTRAINT chk_online_session_key CHECK (session_id REGEXP '^h1:[0-9a-f]{64}$'),
+    KEY idx_online_activity (last_activity),
+    KEY idx_online_user (user_id),
+    KEY idx_online_ip_device (ip_address, device_type)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 START TRANSACTION;
 
-SET time_zone = "+00:00";
+INSERT IGNORE INTO settings (id, about_text, phone1, phone2, email, address, store_name_ar, store_name_en, store_logo)
+VALUES (1, '', '', '', '', '', '', '', 'images/icons/shopping-cart_head.png');
 
-/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */
-;
-/*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */
-;
-/*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */
-;
-/*!40101 SET NAMES utf8mb4 */
-;
-
---
--- Database: `e-website`
---
-
--- --------------------------------------------------------
-
---
--- بنية الجدول `contact_messages`
---
-
-CREATE TABLE `contact_messages` (
-    `id` int(11) NOT NULL,
-    `first_name` varchar(50) NOT NULL,
-    `last_name` varchar(50) NOT NULL,
-    `phone` varchar(20) DEFAULT NULL,
-    `email` varchar(100) NOT NULL,
-    `message` text NOT NULL,
-    `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
-    `reply` text DEFAULT NULL
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_general_ci;
-
--- --------------------------------------------------------
-
---
--- بنية الجدول `elogin`
---
-
-CREATE TABLE `elogin` (
-    `id` int(11) NOT NULL,
-    `full_name` varchar(100) NOT NULL,
-    `name` varchar(255) NOT NULL,
-    `email` varchar(255) NOT NULL,
-    `password` varchar(255) DEFAULT NULL,
-    `failed_attempts` int(11) DEFAULT 0,
-    `lockout_until` datetime DEFAULT NULL,
-    `role` varchar(20) NOT NULL DEFAULT 'user',
-    `verification_code` int(11) DEFAULT NULL,
-    `is_banned` tinyint(1) DEFAULT 0
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_general_ci;
-
---
--- إرجاع أو استيراد بيانات الجدول `elogin`
---
-
-INSERT INTO
-    `elogin` (
-        `id`,
-        `full_name`,
-        `name`,
-        `email`,
-        `password`,
-        `failed_attempts`,
-        `lockout_until`,
-        `role`,
-        `verification_code`,
-        `is_banned`
-    )
-VALUES (
-        1,
-        '',
-        'مدير النظام',
-        'test@test.com',
-        '$2y$10$bNcfzghyMCWanbpYy10bQ.GUgnzcaIK4yAM.B18ZgFHWh9qfT6TUu',
-        0,
-        NULL,
-        'user',
-        NULL,
-        0
-    ),
-    (
-        7,
-        '',
-        'ِAmr',
-        'A@gmail.com',
-        '$2y$10$5270brc0T.A91j3oqyT0euGtDdcm7MQ2u35qT76MnpprBgs5ajk6y',
-        0,
-        NULL,
-        'admin',
-        NULL,
-        0
-    );
-
--- --------------------------------------------------------
-
---
--- بنية الجدول `messages`
---
-
-CREATE TABLE `messages` (
-    `id` int(11) NOT NULL,
-    `user_id` int(11) NOT NULL,
-    `subject` varchar(255) DEFAULT 'استفسار عام',
-    `message` text NOT NULL,
-    `reply` text DEFAULT NULL,
-    `created_at` timestamp NOT NULL DEFAULT current_timestamp()
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_general_ci;
-
---
--- إرجاع أو استيراد بيانات الجدول `messages`
---
-
-INSERT INTO
-    `messages` (
-        `id`,
-        `user_id`,
-        `subject`,
-        `message`,
-        `reply`,
-        `created_at`
-    )
-VALUES (
-        1,
-        1,
-        'بببب بببب',
-        'انا عندي مشكله',
-        'نعتذر عن أي إزعاج. اشرح المشكلة بالتفصيل وسنعمل على حلها بأسرع وقت.',
-        '2026-05-22 14:03:03'
-    );
-
--- --------------------------------------------------------
-
---
--- بنية الجدول `orders`
---
-
-CREATE TABLE `orders` (
-    `id` int(11) NOT NULL,
-    `user_id` int(11) DEFAULT NULL,
-    `full_name` varchar(100) NOT NULL,
-    `phone` varchar(20) NOT NULL,
-    `address_line1` text NOT NULL,
-    `address_line2` text DEFAULT NULL,
-    `city` varchar(50) NOT NULL,
-    `governorate` varchar(50) NOT NULL,
-    `zip_code` varchar(10) DEFAULT NULL,
-    `total_price` decimal(10, 2) NOT NULL,
-    `status` enum(
-        'قيد المراجعة',
-        'تم الشحن',
-        'مكتمل',
-        'ملغي'
-    ) NOT NULL DEFAULT 'قيد المراجعة',
-    `user_hidden` tinyint(1) NOT NULL DEFAULT 0,
-    `products` text NOT NULL,
-    `created_at` timestamp NOT NULL DEFAULT current_timestamp()
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_general_ci;
-
---
--- إرجاع أو استيراد بيانات الجدول `orders`
---
-
-INSERT INTO
-    `orders` (
-        `id`,
-        `user_id`,
-        `full_name`,
-        `phone`,
-        `address_line1`,
-        `address_line2`,
-        `city`,
-        `governorate`,
-        `zip_code`,
-        `total_price`,
-        `status`,
-        `user_hidden`,
-        `products`,
-        `created_at`
-    )
-VALUES (
-        21,
-        1,
-        't555t@test.com',
-        '50155555020000',
-        'b',
-        'b',
-        'b',
-        'b',
-        'b',
-        160.00,
-        'تم الشحن',
-        0,
-        '[{\"id\":1782146924893,\"src\":\"http://localhost:8080/e-co/images/products/product-66.png\",\"title\":\"ماوس بلوتوث لاسلكي W10\",\"price\":\"160.00 جنيه\",\"completed\":true}]',
-        '2026-06-22 16:49:13'
-    );
-
--- --------------------------------------------------------
-
---
--- بنية الجدول `products`
---
-
-CREATE TABLE `products` (
-    `id` int(11) NOT NULL,
-    `title` varchar(255) NOT NULL,
-    `description` text DEFAULT NULL,
-    `price` decimal(10, 2) NOT NULL,
-    `category_class` varchar(50) NOT NULL,
-    `image_url` varchar(255) NOT NULL,
-    `rating` decimal(3, 1) NOT NULL DEFAULT 5.0
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_general_ci;
-
---
--- إرجاع أو استيراد بيانات الجدول `products`
---
-
-INSERT INTO
-    `products` (
-        `id`,
-        `title`,
-        `description`,
-        `price`,
-        `category_class`,
-        `image_url`,
-        `rating`
-    )
-VALUES (
-        2,
-        'هاتف ايفون 17 الجديد',
-        NULL,
-        84000.00,
-        'هواتف',
-        'images/products/product-1.png',
-        5.0
-    ),
-    (
-        3,
-        'ساعة سامسونج جالكسي الترا',
-        NULL,
-        3460.00,
-        'ساعات ذكية',
-        'images/products/product-13.png',
-        5.0
-    ),
-    (
-        4,
-        'موبايل ايفون 15 بلس سعة (128 جيجابايت)',
-        NULL,
-        44000.00,
-        'هواتف',
-        'images/products/product-3.png',
-        5.0
-    ),
-    (
-        5,
-        'لابتوب من ديل، بمعالج انتل (مجدد)',
-        NULL,
-        16900.00,
-        'لابتوب',
-        'images/products/product-4.png',
-        5.0
-    ),
-    (
-        6,
-        'لابتوب من ديل، بمعالج انتل، شاشة 15.6 إنش',
-        NULL,
-        22500.00,
-        'لابتوب',
-        'images/products/product-5.png',
-        5.0
-    ),
-    (
-        7,
-        'موبايل شاومي ريدمي نوت 14 ذاكرة 8+256 جيجابايت',
-        NULL,
-        13800.00,
-        'هواتف',
-        'images/products/product-6.png',
-        5.0
-    ),
-    (
-        8,
-        'موبايل شاومي ريدمي نوت 14 ذاكرة 8+256 جيجابايت 5G',
-        NULL,
-        9780.00,
-        'هواتف',
-        'images/products/product-30.png',
-        5.0
-    ),
-    (
-        9,
-        'فلاش ميموري كلاسيك 2.0 بسعة 64 جيجابايت',
-        NULL,
-        290.00,
-        'فلاشات',
-        'images/products/product-7.png',
-        5.0
-    ),
-    (
-        11,
-        'ساعة سامسونج جالكسي فيت 3 الذكية',
-        NULL,
-        2850.00,
-        'ساعات ذكية',
-        'images/products/product-9.png',
-        5.0
-    ),
-    (
-        12,
-        'تابلت سامسونج جالكسي تاب S10 FE',
-        NULL,
-        24900.00,
-        'جهاز لوحي',
-        'images/products/product-10.png',
-        5.0
-    ),
-    (
-        13,
-        'سانديسك ذاكرة فلاش الترا دوال درايف',
-        NULL,
-        580.00,
-        'فلاشات',
-        'images/products/product-11.png',
-        5.0
-    ),
-    (
-        14,
-        'تابلت شاومي ريدمي باد اس اي 8.7',
-        NULL,
-        8500.00,
-        'جهاز لوحي',
-        'images/products/product-12.png',
-        5.0
-    ),
-    (
-        15,
-        'موبايل سامسونج جالاكسي A56',
-        NULL,
-        19800.00,
-        'هواتف',
-        'images/products/product-2.png',
-        5.0
-    ),
-    (
-        16,
-        'ساعة هواوي الذكية شاشة AMOLED',
-        NULL,
-        6400.00,
-        'ساعات ذكية',
-        'images/products/product-14.png',
-        5.0
-    ),
-    (
-        17,
-        'فلاش اكسوديا USB 3.20 سعة 64 جيجابايت',
-        NULL,
-        320.00,
-        'فلاشات',
-        'images/products/product-15.png',
-        5.0
-    ),
-    (
-        18,
-        'موسع نطاق واي فاي شبكي RE315',
-        NULL,
-        1590.00,
-        'راوترات',
-        'images/products/product-75.png',
-        5.0
-    ),
-    (
-        19,
-        'راوتر تي بي لينك ارشر سي 54 AC1200',
-        NULL,
-        1200.00,
-        'راوترات',
-        'images/products/product-76.png',
-        5.0
-    ),
-    (
-        20,
-        'محول واي فاي USB ارتشر T4U بلس',
-        NULL,
-        1300.00,
-        'راوترات',
-        'images/products/product-77.png',
-        5.0
-    ),
-    (
-        21,
-        'راوتر تي بي لينك TL-WA3001 ثنائي النطاق',
-        NULL,
-        3733.77,
-        'راوترات',
-        'images/products/product-78.png',
-        5.0
-    ),
-    (
-        22,
-        'آيفون 13 برو ماكس (مستعمل - حالة كسر زيرو)',
-        NULL,
-        32000.00,
-        'مستعمل',
-        'images/products/product-79.png',
-        5.0
-    ),
-    (
-        23,
-        'لابتوب ماك بوك برو M1 (مستعمل)',
-        NULL,
-        45000.00,
-        'مستعمل',
-        'images/products/product-80.png',
-        5.0
-    ),
-    (
-        24,
-        'سامسونج جالكسي S22 الترا (مستعمل)',
-        NULL,
-        24500.00,
-        'مستعمل',
-        'images/products/product-81.png',
-        5.0
-    ),
-    (
-        25,
-        'آيباد إير الجيل الرابع (مستعمل)',
-        NULL,
-        18900.00,
-        'مستعمل',
-        'images/products/product-82.png',
-        5.0
-    ),
-    (
-        26,
-        'ديل لاتيتيود 5420 معالج i5 (مستعمل)',
-        NULL,
-        15800.00,
-        'مستعمل',
-        'images/products/product-83.png',
-        5.0
-    ),
-    (
-        27,
-        'إتش بي إيليت بوك 840 G5 (مستعمل)',
-        NULL,
-        12500.00,
-        'مستعمل',
-        'images/products/product-84.png',
-        5.0
-    ),
-    (
-        28,
-        'بلايستيشن 4 برو 1 تيرا مع دراعين (مستعمل)',
-        NULL,
-        14000.00,
-        'مستعمل',
-        'images/products/product-85.png',
-        5.0
-    ),
-    (
-        29,
-        'كاميرا كانون EOS 80D مع عدسة (مستعملة)',
-        NULL,
-        28000.00,
-        'مستعمل',
-        'images/products/product-86.png',
-        5.0
-    ),
-    (
-        30,
-        'ساعة آبل الإصدار السادس 44 ملم (مستعملة)',
-        NULL,
-        9500.00,
-        'مستعمل',
-        'images/products/product-87.png',
-        5.0
-    ),
-    (
-        31,
-        'لينوفو ثينك باد X1 كربون (مستعمل)',
-        NULL,
-        19800.00,
-        'مستعمل',
-        'images/products/product-88.png',
-        5.0
-    ),
-    (
-        32,
-        'نينتندو سويتش النسخة المطورة (مستعمل)',
-        NULL,
-        11000.00,
-        'مستعمل',
-        'images/products/product-89.png',
-        5.0
-    ),
-    (
-        33,
-        'فيت USB 3.1-32 جيجابايت من سانديسك',
-        NULL,
-        240.00,
-        'فلاشات',
-        'images/products/product-16.png',
-        5.0
-    ),
-    (
-        34,
-        'تابلت سامسونج تاب A9 بلس',
-        NULL,
-        13900.00,
-        'جهاز لوحي',
-        'images/products/product-17.png',
-        5.0
-    ),
-    (
-        35,
-        'باد X9a 8GB ذاكرة رام 128 السعة',
-        NULL,
-        11800.00,
-        'جهاز لوحي',
-        'images/products/product-18.png',
-        5.0
-    ),
-    (
-        36,
-        'لابتوب من ديل، بمعالج انتل 16 جيجابايت',
-        NULL,
-        31500.00,
-        'لابتوب',
-        'images/products/product-19.png',
-        5.0
-    ),
-    (
-        37,
-        'لابتوب من لينوفو، بمعالج AMD',
-        NULL,
-        15700.00,
-        'لابتوب',
-        'images/products/product-20.png',
-        5.0
-    ),
-    (
-        38,
-        'كاميرا كانون EOS R50 مع عدسة 18-45 مم',
-        NULL,
-        38500.00,
-        'كاميرات',
-        'images/products/product-21.png',
-        5.0
-    ),
-    (
-        39,
-        'كاميرا سوني Alpha a7 IV بدون مرآة',
-        NULL,
-        98000.00,
-        'كاميرات',
-        'images/products/product-22.png',
-        5.0
-    ),
-    (
-        40,
-        'كاميرا نيكون D850 احترافية - دقة 45.7',
-        NULL,
-        115000.00,
-        'كاميرات',
-        'images/products/product-23.png',
-        5.0
-    ),
-    (
-        41,
-        'كاميرا جو برو هيرو 12 بلاك',
-        NULL,
-        22000.00,
-        'كاميرات',
-        'images/products/product-24.png',
-        5.0
-    ),
-    (
-        42,
-        'موبايل ذكي انفينيكس هوت 60i',
-        NULL,
-        5605.49,
-        'هواتف',
-        'images/products/product-25.png',
-        5.0
-    ),
-    (
-        43,
-        'موبايل ذكي نوفا 13 بذاكرة رام 12',
-        NULL,
-        25999.00,
-        'هواتف',
-        'images/products/product-26.png',
-        5.0
-    ),
-    (
-        44,
-        'موبايل جوجل بيكسل 9 برو ذكي',
-        NULL,
-        55990.00,
-        'هواتف',
-        'images/products/product-27.png',
-        5.0
-    ),
-    (
-        45,
-        'موبايل نوثينج (3a) جيل خامس',
-        NULL,
-        24999.00,
-        'هواتف',
-        'images/products/product-28.png',
-        5.0
-    ),
-    (
-        46,
-        'موبايل اوبو رينو شبكة الجيل الخامس',
-        NULL,
-        15600.00,
-        'هواتف',
-        'images/products/product-29.png',
-        5.0
-    ),
-    (
-        47,
-        'ابل تابلت ايباد برو ام 4 مقاس 13',
-        NULL,
-        61890.00,
-        'جهاز لوحي',
-        'images/products/product-31.png',
-        5.0
-    ),
-    (
-        48,
-        'تابلت ميت باد 11.5 سعة تخزين 256',
-        NULL,
-        22950.00,
-        'جهاز لوحي',
-        'images/products/product-32.png',
-        5.0
-    ),
-    (
-        49,
-        'تابلت هواوي ميت باد 12X 2025',
-        NULL,
-        33289.99,
-        'جهاز لوحي',
-        'images/products/product-33.png',
-        5.0
-    ),
-    (
-        50,
-        'آبل - آيباد برو 12.9 بوصة',
-        NULL,
-        52000.00,
-        'جهاز لوحي',
-        'images/products/product-34.png',
-        5.0
-    ),
-    (
-        51,
-        'لينوفو تاب ون MDT G85 رام 4 جيجا',
-        NULL,
-        4569.00,
-        'جهاز لوحي',
-        'images/products/product-35.png',
-        5.0
-    ),
-    (
-        52,
-        'جهاز ماك بوك اير 2025 (15 بوصة)',
-        NULL,
-        61494.00,
-        'لابتوب',
-        'images/products/product-36.png',
-        5.0
-    ),
-    (
-        53,
-        'لابتوب من لينوفو، بمعالج انتل كور',
-        NULL,
-        60999.00,
-        'لابتوب',
-        'images/products/product-37.png',
-        5.0
-    ),
-    (
-        54,
-        'ايسر لابتوب اسباير 5 رفيع',
-        NULL,
-        53850.00,
-        'لابتوب',
-        'images/products/product-38.png',
-        5.0
-    ),
-    (
-        55,
-        'لاب توب برستيج 13 ايه اي ايفو',
-        NULL,
-        50699.00,
-        'لابتوب',
-        'images/products/product-39.png',
-        5.0
-    ),
-    (
-        56,
-        'لينوفو لابتوب ثينك باد E14 الجيل الخامس',
-        NULL,
-        68042.00,
-        'لابتوب',
-        'images/products/product-40.png',
-        5.0
-    ),
-    (
-        57,
-        'لاب توب ثينك بوك 14 G2 ITL',
-        NULL,
-        66000.00,
-        'لابتوب',
-        'images/products/product-41.png',
-        5.0
-    ),
-    (
-        58,
-        'ساعة ذكية هواوي جي تي 6 برو 46 ملم',
-        NULL,
-        13500.00,
-        'ساعات ذكية',
-        'images/products/product-42.png',
-        5.0
-    ),
-    (
-        59,
-        'ساعة هواوي GT 6 ذكية 46 ملم',
-        NULL,
-        8777.77,
-        'ساعات ذكية',
-        'images/products/product-43.png',
-        5.0
-    ),
-    (
-        60,
-        'ساعة ريدمي 5 لايت بلاك تتميز بشاشة اموليد',
-        NULL,
-        2156.73,
-        'ساعات ذكية',
-        'images/products/product-44.png',
-        5.0
-    ),
-    (
-        61,
-        'ساعة ذكية X10 الترا 3 بشاشة منحنية',
-        NULL,
-        720.00,
-        'ساعات ذكية',
-        'images/products/product-45.png',
-        5.0
-    ),
-    (
-        62,
-        'ساعة ذكية WS10 من ويسمي',
-        NULL,
-        4500.00,
-        'ساعات ذكية',
-        'images/products/product-46.png',
-        5.0
-    ),
-    (
-        63,
-        'ميرف - سلسلة X10 10 - رياضية',
-        NULL,
-        699.00,
-        'ساعات ذكية',
-        'images/products/product-47.png',
-        5.0
-    ),
-    (
-        64,
-        'فلاشة داتا ترافيلر بسعة 128 جيجابايت',
-        NULL,
-        999.00,
-        'فلاشات',
-        'images/products/product-48.png',
-        5.0
-    ),
-    (
-        65,
-        'ذاكرة فلاش الترا فلير من سانديسك',
-        NULL,
-        450.00,
-        'فلاشات',
-        'images/products/product-49.png',
-        5.0
-    ),
-    (
-        66,
-        'سانديسك ذاكرة فلاش الترا لوكس USB',
-        NULL,
-        390.00,
-        'فلاشات',
-        'images/products/product-50.png',
-        5.0
-    ),
-    (
-        67,
-        'بطاقة ذاكرة ميكرو اس دي كانفاس',
-        NULL,
-        429.00,
-        'فلاشات',
-        'images/products/product-51.png',
-        5.0
-    ),
-    (
-        68,
-        'ليكسار ذاكرة فلاش يو اس بي 64 جيجابايت',
-        NULL,
-        1299.00,
-        'فلاشات',
-        'images/products/product-52.png',
-        5.0
-    ),
-    (
-        69,
-        'هيكل كاميرا اي او اس R6 مارك',
-        NULL,
-        109444.00,
-        'كاميرات',
-        'images/products/product-53.png',
-        5.0
-    ),
-    (
-        70,
-        'فيلتروكس عدسة 40 ملم F2.5 f/2.5 AF',
-        NULL,
-        8925.00,
-        'كاميرات',
-        'images/products/product-54.png',
-        5.0
-    ),
-    (
-        71,
-        'نيكون هيكل كاميرا Z 6II FX-Format',
-        NULL,
-        107000.00,
-        'كاميرات',
-        'images/products/product-55.png',
-        5.0
-    ),
-    (
-        72,
-        'كاميرا X-T5 فضية مع عدسة XF16',
-        NULL,
-        104999.00,
-        'كاميرات',
-        'images/products/product-56.png',
-        5.0
-    ),
-    (
-        73,
-        'كاميرا رقمية بدقة FHD 1080',
-        NULL,
-        2940.00,
-        'كاميرات',
-        'images/products/product-57.png',
-        5.0
-    ),
-    (
-        74,
-        'كاميرا رقمية بالنظام الكهروبصري',
-        NULL,
-        39199.00,
-        'كاميرات',
-        'images/products/product-58.png',
-        5.0
-    ),
-    (
-        75,
-        'حامل موبايل اكريليك شفاف للمكتب',
-        NULL,
-        899.10,
-        'اكسسوارات',
-        'images/products/product-59.png',
-        5.0
-    ),
-    (
-        76,
-        'حامل لاب توب من اوجيب قابل للطي',
-        NULL,
-        196.13,
-        'اكسسوارات',
-        'images/products/product-60.png',
-        5.0
-    ),
-    (
-        77,
-        'حامل شاشة LCD فردي قابل للتعديل',
-        NULL,
-        1798.98,
-        'اكسسوارات',
-        'images/products/product-61.png',
-        5.0
-    ),
-    (
-        78,
-        'جراب موبايل متوافق مع سامسونج',
-        NULL,
-        440.55,
-        'اكسسوارات',
-        'images/products/product-62.png',
-        5.0
-    ),
-    (
-        79,
-        'سلسلة موبايل ماجيك حبل قابل للإزالة',
-        NULL,
-        90.00,
-        'اكسسوارات',
-        'images/products/product-63.png',
-        5.0
-    ),
-    (
-        80,
-        'شاشة حماية زجاجية كاملة 5 دي',
-        NULL,
-        55.00,
-        'اكسسوارات',
-        'images/products/product-64.png',
-        5.0
-    ),
-    (
-        81,
-        'شاشة حماية لهواوي ميت باد 12X',
-        NULL,
-        200.00,
-        'اكسسوارات',
-        'images/products/product-65.png',
-        5.0
-    ),
-    (
-        82,
-        'ماوس بلوتوث لاسلكي W10',
-        NULL,
-        160.00,
-        'اكسسوارات',
-        'images/products/product-66.png',
-        5.0
-    ),
-    (
-        83,
-        'لوحة مفاتيح ألعاب ميكانيكية (K6)',
-        NULL,
-        317.00,
-        'اكسسوارات',
-        'images/products/product-67.png',
-        5.0
-    ),
-    (
-        84,
-        'ذراع تحكم اكس بوكس 360',
-        NULL,
-        380.00,
-        'اكسسوارات',
-        'images/products/product-68.png',
-        5.0
-    ),
-    (
-        85,
-        'مودم راوتر تي بي لينك AC1200',
-        NULL,
-        2945.00,
-        'راوترات',
-        'images/products/product-69.png',
-        5.0
-    ),
-    (
-        86,
-        'راوتر جيجابت واي فاي 6 نطاق مزدوج',
-        NULL,
-        1800.00,
-        'راوترات',
-        'images/products/product-70.png',
-        5.0
-    ),
-    (
-        87,
-        'راوتر MT110 أسود يدعم اتصال USB',
-        NULL,
-        3108.00,
-        'راوترات',
-        'images/products/product-71.png',
-        5.0
-    ),
-    (
-        88,
-        'دي اس ال X1852E لينك 6 AX1800',
-        NULL,
-        3333.00,
-        'راوترات',
-        'images/products/product-72.png',
-        5.0
-    ),
-    (
-        89,
-        'لينكسيس راوتر مودم واي فاي ذكي',
-        NULL,
-        24999.00,
-        'راوترات',
-        'images/products/product-73.png',
-        5.0
-    ),
-    (
-        90,
-        'تي بي لينك معزز نطاق WIFI',
-        NULL,
-        1305.00,
-        'راوترات',
-        'uploads/1776294518_69e01a767cea6.png',
-        5.0
-    ),
-    (
-        103,
-        'ساعة ذكية مستعملة بحالة رائعة - تجربة متكاملة بسعر لا يُفوت',
-        'هل تبحث عن تجربة الساعة الذكية المتكاملة دون الحاجة لدفع ثمن جديد بالكامل؟ نقدم لك ساعة ذكية مستعملة بحالة رائعة تجمع بين الأداء الممتاز والقيمة الاستثنائية. هذه الساعة هي فرصتك لامتلاك قطعة تكنولوجية عملية وأنيقة بسعر لا يُفوت، مما يجعلها خيارًا مثاليًا للميزانية الذكية.\r\nلماذا تختار هذه الساعة الذكية المستعملة؟\r\nقيمة لا تُضاهى: استمتع بجميع مميزات الساعة الذكية بسعر جزء من تكلفتها الأصلية، مما يوفر لك المال دون التنازل عن الجودة.\r\nحالة ممتازة: تم فحص الساعة بعناية للتأكد من أنها تعمل بكفاءة عالية وبحالة خارجية جيدة جدًا، مع الحد الأدنى من علامات الاستخدام.\r\nتتبع شامل للصحة واللياقة: راقب نبضات قلبك، خطواتك اليومية، وحرق السعرات الحرارية، وتابع جودة نومك لتحسين نمط حياتك.\r\nإشعارات في متناول يدك: استقبل إشعارات المكالمات والرسائل والتطبيقات مباشرة على معصمك، وابقَ على اتصال دائمًا دون الحاجة لإخراج هاتفك.\r\nتصميم أنيق وعصري: ارتدي ساعة تكمل أناقتك وتناسب مختلف الأنشطة اليومية، سواء كنت في العمل أو تمارس الرياضة.\r\nصديقة للبيئة: اختيارك لمنتج مستعمل يساهم في تقليل النفايات الإلكترونية وحماية البيئة.\r\nلا تدع هذه الفرصة تفوتك! احصل على ساعتك الذكية اليوم واستمتع بمزيج فريد من التكنولوجيا المتقدمة والسعر المناسب. إنها الصفقة الأمثل لكل من يبحث عن الذكاء والأناقة والتوفير.',
-        3200.00,
-        'مستعمل',
-        'uploads/1776430635_69e22e2b0c87b.png',
-        5.0
-    );
-
--- --------------------------------------------------------
-
---
--- بنية الجدول `product_comments`
---
-
-CREATE TABLE `product_comments` (
-    `id` int(11) NOT NULL,
-    `product_id` int(11) NOT NULL COMMENT 'معرف المنتج',
-    `customer_name` varchar(100) NOT NULL COMMENT 'اسم العميل',
-    `comment_text` text NOT NULL COMMENT 'التعليق',
-    `admin_reply` text DEFAULT NULL COMMENT 'رد الإدارة',
-    `created_at` timestamp NOT NULL DEFAULT current_timestamp()
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_general_ci;
-
--- --------------------------------------------------------
-
---
--- بنية الجدول `settings`
---
-
-CREATE TABLE `settings` (
-    `id` int(11) NOT NULL,
-    `about_text` text NOT NULL,
-    `phone1` varchar(20) NOT NULL,
-    `phone2` varchar(20) NOT NULL,
-    `email` varchar(100) NOT NULL,
-    `address` varchar(255) NOT NULL
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_general_ci;
-
---
--- Indexes for dumped tables
---
-
---
--- Indexes for table `contact_messages`
---
-ALTER TABLE `contact_messages` ADD PRIMARY KEY (`id`);
-
---
--- Indexes for table `elogin`
---
-ALTER TABLE `elogin` ADD PRIMARY KEY (`id`);
-
---
--- Indexes for table `messages`
---
-ALTER TABLE `messages` ADD PRIMARY KEY (`id`);
-
---
--- Indexes for table `orders`
---
-ALTER TABLE `orders` ADD PRIMARY KEY (`id`);
-
---
--- Indexes for table `products`
---
-ALTER TABLE `products` ADD PRIMARY KEY (`id`);
-
---
--- Indexes for table `product_comments`
---
-ALTER TABLE `product_comments` ADD PRIMARY KEY (`id`);
-
---
--- Indexes for table `settings`
---
-ALTER TABLE `settings` ADD PRIMARY KEY (`id`);
-
---
--- AUTO_INCREMENT for dumped tables
---
-
---
--- AUTO_INCREMENT for table `contact_messages`
---
-ALTER TABLE `contact_messages`
-MODIFY `id` int(11) NOT NULL AUTO_INCREMENT,
-AUTO_INCREMENT = 33;
-
---
--- AUTO_INCREMENT for table `elogin`
---
-ALTER TABLE `elogin`
-MODIFY `id` int(11) NOT NULL AUTO_INCREMENT,
-AUTO_INCREMENT = 12;
-
---
--- AUTO_INCREMENT for table `messages`
---
-ALTER TABLE `messages`
-MODIFY `id` int(11) NOT NULL AUTO_INCREMENT,
-AUTO_INCREMENT = 2;
-
---
--- AUTO_INCREMENT for table `orders`
---
-ALTER TABLE `orders`
-MODIFY `id` int(11) NOT NULL AUTO_INCREMENT,
-AUTO_INCREMENT = 22;
-
---
--- AUTO_INCREMENT for table `products`
---
-ALTER TABLE `products`
-MODIFY `id` int(11) NOT NULL AUTO_INCREMENT,
-AUTO_INCREMENT = 113;
-
---
--- AUTO_INCREMENT for table `product_comments`
---
-ALTER TABLE `product_comments`
-MODIFY `id` int(11) NOT NULL AUTO_INCREMENT,
-AUTO_INCREMENT = 12;
-
---
--- AUTO_INCREMENT for table `settings`
---
-ALTER TABLE `settings`
-MODIFY `id` int(11) NOT NULL AUTO_INCREMENT,
-AUTO_INCREMENT = 2;
+INSERT INTO branches (name_ar, name_en, is_default)
+SELECT 'الفرع الرئيسي', 'Main Branch', 1 WHERE NOT EXISTS (SELECT 1 FROM branches WHERE is_default = 1);
 
 COMMIT;
-
-/*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */
-;
-/*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */
-;
-/*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */
-;
-
-CREATE TABLE IF NOT EXISTS `online_users` (
-    `session_id` varchar(255) NOT NULL,
-    `last_activity` int(11) NOT NULL,
-    PRIMARY KEY (`session_id`)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_general_ci;
