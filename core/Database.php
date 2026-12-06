@@ -1,6 +1,7 @@
 <?php
 
 class Database {
+    private const HEALTH_TIMEOUT_SECONDS = 3;
     private static ?Database $instance = null;
     private PDO $connection;
 
@@ -37,16 +38,25 @@ class Database {
     }
 
     public static function isHealthy(): bool {
-        $previousTimeout = ini_set('mysqlnd.net_read_timeout', '1');
+        $previousTimeout = ini_set('mysqlnd.net_read_timeout', (string)self::HEALTH_TIMEOUT_SECONDS);
         if ($previousTimeout === false) {
+            error_log('[healthz] Cannot set mysqlnd.net_read_timeout');
             return false;
         }
 
         try {
             [$dsn, $options] = self::connectionSettings();
-            $options[PDO::ATTR_TIMEOUT] = 1;
-            return (int)self::connect($dsn, $options)->query('SELECT 1')->fetchColumn() === 1;
-        } catch (Throwable) {
+            $options[PDO::ATTR_TIMEOUT] = self::HEALTH_TIMEOUT_SECONDS;
+            if ((int)self::connect($dsn, $options)->query('SELECT 1')->fetchColumn() !== 1) {
+                throw new RuntimeException('Database health query did not return 1.');
+            }
+            return true;
+        } catch (Throwable $error) {
+            $message = $error->getMessage();
+            if (DB_PASS !== '') {
+                $message = str_replace(DB_PASS, '[redacted]', $message);
+            }
+            error_log('[healthz] ' . str_replace(["\r", "\n"], ' ', $message));
             return false;
         } finally {
             ini_set('mysqlnd.net_read_timeout', $previousTimeout);
